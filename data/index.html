@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reactor CSTR</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --text: #1d2330; --muted: #667085; --line: #e3e6eb;
+    --accent: #5b3cc4; --ok: #1f8a4c; --warn: #b7791f; --bad: #c62828; --btn-text: #ffffff;
+    --chart-ph: #6a3d9a; --chart-co2: #1a8f86; --grid: rgba(0,0,0,.07);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #12151b; --card: #1b1f27; --text: #e6e8ec; --muted: #98a2b3; --line: #2b313c;
+      --accent: #9b84f0; --ok: #4cc283; --warn: #e0a84a; --bad: #ef6b6b; --btn-text: #12151b;
+      --chart-ph: #b490f0; --chart-co2: #4fd1c5; --grid: rgba(255,255,255,.08);
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+           padding: 12px 16px; background: var(--card); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 17px; margin: 0; flex: 1 1 auto; }
+  .badge { padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 600;
+           background: var(--line); color: var(--text); white-space: nowrap; }
+  .badge.running { background: var(--ok); color: var(--btn-text); }
+  .badge.paused, .badge.stopped { background: var(--warn); color: var(--btn-text); }
+  .badge.fault { background: var(--bad); color: var(--btn-text); }
+  .badge.sim { background: var(--accent); color: var(--btn-text); }
+  .conn { font-size: 13px; color: var(--muted); }
+  .conn.off { color: var(--bad); font-weight: 600; }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+  .banner { padding: 10px 14px; border-radius: 8px; background: var(--bad); color: var(--btn-text);
+            font-weight: 600; }
+  .banner.warn { background: var(--warn); }
+  .hidden { display: none !important; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .card h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+             margin: 0 0 10px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: 12px 18px;
+           cursor: pointer; background: var(--accent); color: var(--btn-text); min-width: 110px; }
+  button.start { background: var(--ok); }
+  button.pause { background: var(--warn); }
+  button.secondary { background: var(--line); color: var(--text); }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  .msg { color: var(--muted); font-size: 13px; }
+  .msg.bad { color: var(--bad); font-weight: 600; }
+  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .metric { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .metric .label { font-size: 12px; color: var(--muted); }
+  .metric .value { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums;
+                   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .metric .value.compact { font-size: 21px; }
+  .metric .unit { font-size: 13px; color: var(--muted); font-weight: 400; margin-left: 2px; }
+  .metric .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .swatch { display: inline-block; width: 14px; height: 14px; border-radius: 50%;
+            vertical-align: -1px; margin-right: 6px; border: 1px solid var(--line); }
+  .chart-wrap { position: relative; height: 320px; }
+  .progress { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin-top: 6px; }
+  .progress > div { height: 100%; width: 0; background: var(--ok); transition: width .5s; }
+  form { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 14px; }
+  label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+  input { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px;
+          background: var(--bg); color: var(--text); width: 100%; }
+  .plan { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 6px 14px;
+          margin-top: 12px; font-size: 14px; }
+  .plan div span { color: var(--muted); }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
+  a { color: var(--accent); }
+  .note { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+  @media (max-width: 480px) {
+    button { flex: 1 1 100px; min-width: 0; }
+    .metric .value { font-size: 22px; }
+    .chart-wrap { height: 260px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Reactor CSTR · neutralización</h1>
+  <span id="simBadge" class="badge sim hidden">SIMULACIÓN</span>
+  <span id="stateBadge" class="badge">—</span>
+  <span id="conn" class="conn off">sin conexión</span>
+</header>
+
+<main>
+  <div id="faultBanner" class="banner hidden"></div>
+  <div id="warnBanner" class="banner warn hidden"></div>
+
+  <section class="card">
+    <h2>Control</h2>
+    <div class="controls">
+      <button id="btnStart" class="start">Inicio</button>
+      <button id="btnPause" class="pause">Pausa</button>
+      <button id="btnReset" class="secondary">Reset</button>
+      <span id="cmdMsg" class="msg"></span>
+    </div>
+    <div class="row">
+      <div style="flex:1 1 240px">
+        <div class="msg"><span id="pumpedTxt">0:00</span> bombeado · faltan <span id="remainTxt">—</span></div>
+        <div class="progress"><div id="progressBar"></div></div>
+      </div>
+    </div>
+    <p class="note">Reset: solo tras vaciar el botellón y rellenar el reactor con agua destilada.</p>
+  </section>
+
+  <section class="metrics">
+    <div class="metric">
+      <div class="label">pH</div>
+      <div class="value"><span id="phSwatch" class="swatch"></span><span id="phVal">—</span></div>
+      <div class="sub" id="phColor">—</div>
+    </div>
+    <div class="metric">
+      <div class="label">Temperatura reactor</div>
+      <div class="value"><span id="tVal">—</span><span class="unit">°C</span></div>
+      <div class="sub" id="dtVal">ΔT vs alimentación: —</div>
+    </div>
+    <div class="metric">
+      <div class="label">CO₂ liberado</div>
+      <div class="value"><span id="co2RateVal">—</span><span class="unit">mL/min</span></div>
+      <div class="sub" id="co2PctVal">— % en el gas</div>
+    </div>
+    <div class="metric">
+      <div class="label">CO₂ acumulado</div>
+      <div class="value"><span id="co2CumVal">—</span><span class="unit">mL</span></div>
+      <div class="sub" id="co2EffVal">eficiencia: —</div>
+    </div>
+    <div class="metric">
+      <div class="label">Caudal bombas A / B</div>
+      <div class="value compact"><span id="flowVal">—</span><span class="unit">L/min</span></div>
+      <div class="sub" id="pumpCalVal">—</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>pH y CO₂ vs tiempo</h2>
+    <div class="chart-wrap"><canvas id="chart"></canvas></div>
+    <div class="row">
+      <a id="csvLink" href="/api/run.csv" download="corrida.csv">Descargar CSV de la corrida</a>
+      <span class="msg">El CO₂ va atrasado respecto al pH (espacio de cabeza + respuesta del sensor).</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Receta</h2>
+    <form id="recipeForm" autocomplete="off">
+      <label>Caudal por bomba (L/min)
+        <input name="pumpFlowLpm" type="number" step="0.01" min="0.01" required></label>
+      <label>Duración de bombeo (min)
+        <input name="durationMin" type="number" step="0.5" min="0.5" required></label>
+      <label>Ácido cítrico en A (M)
+        <input name="citricM" type="number" step="0.001" min="0" required></label>
+      <label>NaHCO₃ en B (M)
+        <input name="bicarbonateM" type="number" step="0.001" min="0" required></label>
+      <label>Capacidad del botellón (L)
+        <input name="bottleCapacityL" type="number" step="0.5" min="1" required></label>
+      <label>Aire de barrido (L/min, 0 = sin barrido)
+        <input name="sweepAirLpm" type="number" step="0.05" min="0" required></label>
+    </form>
+    <div id="plan" class="plan"></div>
+    <div class="row">
+      <button id="btnApply" type="button">Aplicar receta</button>
+      <button id="btnRevert" type="button" class="secondary">Descartar cambios</button>
+      <span id="recipeMsg" class="msg"></span>
+    </div>
+    <p class="note">La receta solo se puede cambiar con el reactor en espera. El inicio se bloquea si el
+      efluente supera el 90 % del botellón.</p>
+  </section>
+</main>
+
+<script src="chart.umd.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
