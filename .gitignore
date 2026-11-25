@@ -1,0 +1,41 @@
+# ── PlatformIO ───────────────────────────────────────────────
+.pio/
+.pioenvs/
+.piolibdeps/
+
+# ── VS Code ──────────────────────────────────────────────────
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.history/
+
+# ── Claude Code ─────────
+.claude/settings.local.json
+
+# ── Compilación nativa / pruebas en la PC ────────────────────
+*.o
+*.obj
+*.a
+*.exe
+*.elf
+*.bin
+*.map
+compile_commands.json
+.cache/
+
+# ── Datos de corridas descargados del panel ──────────────────
+runs/
+*.csv
+!test/**/*.csv
+
+# ── Secretos / credenciales locales ──────────────────────────
+.env
+secrets.h
+src/config/Secrets.h
+
+# ── Sistema operativo y editores ─────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~
