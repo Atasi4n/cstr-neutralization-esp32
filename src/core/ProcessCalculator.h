@@ -11,9 +11,17 @@ enum class RecipeError : uint8_t {
   InvalidCapacity,
   InvalidAirFlow,
   ExceedsBottle,  // el efluente previsto supera el límite de seguridad del botellón
+  FlowAboveMax,   // la bomba (según su calibración) no alcanza ese caudal
+  AirAboveMax,    // la bomba de aire no alcanza ese caudal (o no hay bomba de aire)
 };
 
 const char* recipeErrorName(RecipeError e);
+
+// Caudales máximos alcanzables según la calibración de las bombas.
+struct FlowLimits {
+  float maxPumpLpm = 1e9f;  // mínimo entre bomba A y B
+  float maxAirLpm = 1e9f;   // 0 si no hay bomba de aire
+};
 
 struct ProcessPlan {
   float totalFlowLpm;            // Q_A + Q_B
@@ -45,5 +53,6 @@ public:
 
   // Valida la receta y que el efluente previsto quepa en el botellón
   // (con el mismo margen que dispara la falla EffluentFull).
-  static RecipeError validate(const Recipe& r, float reactorVolumeL);
+  static RecipeError validate(const Recipe& r, float reactorVolumeL,
+                              const FlowLimits& limits = FlowLimits{});
 };

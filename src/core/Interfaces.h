@@ -57,6 +57,8 @@ public:
   virtual float flowLpm() const = 0;          // caudal comandado actual
   virtual float dispensedLiters() const = 0;  // integral del caudal desde resetTotal()
   virtual void resetTotal() = 0;
+  virtual void setRawDuty(float duty) = 0;    // solo para calibrar (sin pasar por la calibración)
+  virtual float maxFlowLpm() const = 0;       // según la calibración actual
   virtual ~FlowActuator() = default;
 };
 

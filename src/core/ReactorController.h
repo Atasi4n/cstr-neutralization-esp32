@@ -10,11 +10,11 @@
 #include "core/Recipe.h"
 #include "core/SafetyMonitor.h"
 
-enum class State : uint8_t { Idle, Running, Paused, Stopped, Fault };
+enum class State : uint8_t { Idle, Running, Paused, Stopped, Fault, Calibrating };
 const char* stateName(State s);
 
 // Por qué se rechazó el último comando (para mostrar en el panel).
-enum class Reject : uint8_t { None, WrongState, InvalidRecipe, FaultActive };
+enum class Reject : uint8_t { None, WrongState, InvalidRecipe, FaultActive, InvalidArgs, ConfigFailed };
 const char* rejectName(Reject r);
 
 struct ControllerConfig {
@@ -32,8 +32,10 @@ public:
     FlowActuator* airPump;  // nullptr si no hay barrido
   };
 
+  static constexpr uint32_t kMaxCalibrationS = 600;
+
   ReactorController(CommandSource& queue, SafetyMonitor& safety, const Actuators& act,
-                    ControllerConfig cfg);
+                    ControllerConfig cfg, ConfigHandler* config = nullptr);
 
   void begin(uint32_t nowMs);   // todo apagado, estado Idle
   void update(uint32_t nowMs);
@@ -48,12 +50,19 @@ public:
   RecipeError lastRecipeError() const { return lastRecipeError_; }
   uint32_t runId() const { return runId_; }   // cambia al iniciar una corrida nueva
   bool loggingActive(uint32_t nowMs) const;
+  FlowLimits flowLimits() const;
+
+  // Calibración en curso (estado Calibrating).
+  uint8_t calibrationTarget() const { return cal_.target; }
+  float calibrationDuty() const { return cal_.duty; }
+  uint32_t calibrationRemainingMs(uint32_t nowMs) const;
 
 private:
   void handle(const Command& cmd, uint32_t nowMs);
   void transitionTo(State next, uint32_t nowMs);
   void onEnter(State s, uint32_t nowMs);
   void onExit(State s, uint32_t nowMs);
+  FlowActuator* pumpById(uint8_t id) const;
 
   void pumpsOn();
   void pumpsOff();
@@ -66,6 +75,7 @@ private:
   SafetyMonitor& safety_;
   Actuators act_;
   ControllerConfig cfg_;
+  ConfigHandler* config_;
 
   State state_ = State::Idle;
   Recipe recipe_{};
@@ -78,4 +88,6 @@ private:
   uint32_t endedAtMs_ = 0;  // entrada a Stopped / Fault
   uint32_t runId_ = 0;
   bool auxActive_ = false;
+  CalArgs cal_{};
+  uint32_t calStartMs_ = 0;
 };

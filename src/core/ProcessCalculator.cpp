@@ -15,6 +15,8 @@ const char* recipeErrorName(RecipeError e) {
     case RecipeError::InvalidCapacity: return "capacidad de botellon invalida";
     case RecipeError::InvalidAirFlow: return "caudal de aire invalido";
     case RecipeError::ExceedsBottle: return "el efluente supera la capacidad del botellon";
+    case RecipeError::FlowAboveMax: return "caudal mayor al maximo de la bomba";
+    case RecipeError::AirAboveMax: return "caudal de aire mayor al maximo de la bomba de aire";
   }
   return "?";
 }
@@ -68,7 +70,8 @@ ProcessPlan ProcessCalculator::plan(const Recipe& r, float reactorVolumeL, float
   return p;
 }
 
-RecipeError ProcessCalculator::validate(const Recipe& r, float reactorVolumeL) {
+RecipeError ProcessCalculator::validate(const Recipe& r, float reactorVolumeL,
+                                        const FlowLimits& limits) {
   if (!(r.pumpFlowLpm > 0.0f) || !std::isfinite(r.pumpFlowLpm)) return RecipeError::InvalidFlow;
   if (r.durationS == 0 || r.durationS > kMaxRunDurationS) return RecipeError::InvalidDuration;
   if (!(r.citricM >= 0.0f) || !(r.bicarbonateM >= 0.0f) || !std::isfinite(r.citricM) ||
@@ -80,5 +83,7 @@ RecipeError ProcessCalculator::validate(const Recipe& r, float reactorVolumeL) {
 
   const ProcessPlan p = plan(r, reactorVolumeL);
   if (p.effluentL > kEffluentFaultFraction * r.bottleCapacityL) return RecipeError::ExceedsBottle;
+  if (r.pumpFlowLpm > limits.maxPumpLpm) return RecipeError::FlowAboveMax;
+  if (r.sweepAirLpm > 0.0f && r.sweepAirLpm > limits.maxAirLpm) return RecipeError::AirAboveMax;
   return RecipeError::None;
 }
