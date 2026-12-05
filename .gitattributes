@@ -1,0 +1,8 @@
+# Finales de línea LF en el repositorio y en la copia de trabajo (también en Windows).
+* text=auto eol=lf
+
+# Binarios
+*.gz   binary
+*.bin  binary
+*.png  binary
+*.jpg  binary
