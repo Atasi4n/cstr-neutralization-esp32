@@ -18,4 +18,11 @@ public:
 
   bool loadRecipe(Recipe& out);
   void saveRecipe(const Recipe& r);
+
+  // Dirección OneWire asignada a cada rol de temperatura (0 reactor, 1 alim. A, 2 alim. B).
+  bool loadTempRole(uint8_t role, uint8_t address[8]);
+  void saveTempRole(uint8_t role, const uint8_t address[8]);
+
+  // Número de la próxima corrida (para nombrar los CSV; sobrevive a reinicios).
+  uint32_t nextRunNumber();  // devuelve el número y lo incrementa en NVS
 };

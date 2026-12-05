@@ -89,3 +89,31 @@ void SettingsStore::saveRecipe(const Recipe& r) {
   p.putFloat("air", r.sweepAirLpm);
   p.end();
 }
+
+bool SettingsStore::loadTempRole(uint8_t role, uint8_t address[8]) {
+  Preferences p;
+  if (!p.begin("temp", true)) return false;
+  char k[8];
+  snprintf(k, sizeof k, "r%u", role);
+  const bool ok = p.getBytesLength(k) == 8 && p.getBytes(k, address, 8) == 8;
+  p.end();
+  return ok;
+}
+
+void SettingsStore::saveTempRole(uint8_t role, const uint8_t address[8]) {
+  Preferences p;
+  if (!p.begin("temp", false)) return;
+  char k[8];
+  snprintf(k, sizeof k, "r%u", role);
+  p.putBytes(k, address, 8);
+  p.end();
+}
+
+uint32_t SettingsStore::nextRunNumber() {
+  Preferences p;
+  if (!p.begin("run", false)) return 0;
+  const uint32_t n = p.getULong("next", 1);
+  p.putULong("next", n + 1);
+  p.end();
+  return n;
+}
