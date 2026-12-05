@@ -37,6 +37,12 @@ public:
   float dispensedLiters() const override { return liters_; }
   void resetTotal() override { liters_ = 0.0f; }
 
+  void setRawDuty(float duty) override {
+    pwm_.write(duty);
+    flow_ = cal_.flowFor(pwm_.fraction());  // estimación con la calibración vigente
+  }
+  float maxFlowLpm() const override { return cal_.maxFlowLpm(); }
+
   void setCalibration(const PumpCalibration& cal) { cal_ = cal; }
   const PumpCalibration& calibration() const { return cal_; }
   float duty() const { return pwm_.fraction(); }

@@ -3,12 +3,11 @@
 // temperatura con la sonda del reactor (25 °C si no hay lectura).
 #include <cmath>
 
-#include "core/Interfaces.h"
-#include "devices/PhCalibration.h"
+#include "devices/CalibratedPhProbe.h"
 #include "hal/Ads1115Adc.h"
 #include "util/MedianFilter.h"
 
-class PhSensor : public PhProbe {
+class PhSensor : public CalibratedPhProbe {
 public:
   PhSensor(Ads1115Adc& adc, uint8_t channel, const TemperatureProbes& temps,
            const PhCalibration& cal)
@@ -17,6 +16,7 @@ public:
   bool begin() override { return adc_.ok(); }
 
   void update(uint32_t nowMs) override {
+    now_ = nowMs;
     if (!adc_.ok()) return;
     if (!adc_.busy()) {
       adc_.startSingleEnded(channel_);
@@ -33,11 +33,10 @@ public:
       adc_.startSingleEnded(channel_);  // reintentar
       startedMs_ = nowMs;
     }
-    now_ = nowMs;
   }
 
   bool healthy() const override {
-    if (!haveReading_ || !cal_.valid() || now_ - lastOkMs_ > kFreshMs) return false;
+    if (!fresh() || !cal_.valid()) return false;
     const float p = ph();
     return std::isfinite(p) && p >= 0.0f && p <= 14.0f;
   }
@@ -48,13 +47,15 @@ public:
     return haveReading_ ? cal_.phFor(volts_, t) : NAN;
   }
 
-  float volts() const { return volts_; }  // para calibrar desde el panel
-  void setCalibration(const PhCalibration& cal) { cal_ = cal; }
-  const PhCalibration& calibration() const { return cal_; }
+  float volts() const override { return fresh() ? volts_ : NAN; }
+  void setCalibration(const PhCalibration& cal) override { cal_ = cal; }
+  const PhCalibration& calibration() const override { return cal_; }
 
 private:
   static constexpr uint32_t kConversionTimeoutMs = 100;  // a 128 SPS tarda ~8 ms
   static constexpr uint32_t kFreshMs = 2000;
+
+  bool fresh() const { return haveReading_ && now_ - lastOkMs_ <= kFreshMs; }
 
   Ads1115Adc& adc_;
   uint8_t channel_;
