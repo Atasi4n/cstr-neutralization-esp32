@@ -8,11 +8,17 @@
 //   exceso ácido e = 3a − b  ->  pH ≈ 6.3 − 3.9·tanh(e/0.01) (ácido) | 6.3 + 1.9·tanh(−e/0.01)
 //   CO2 generado = min(3·Q_A·C_A, Q_B·C_B); disuelto con sobresaturación que se libera con
 //   constante k (mayor con agitación); espacio de cabeza barrido con aire.
+// La sonda de pH simulada entrega VOLTAJE (módulo ideal: 2.5 V en pH 7, −0.18 V/pH a 25 °C,
+// pendiente de Nernst ∝ T) y aplica una PhCalibration, igual que la real.
+#include <atomic>
 #include <cstdint>
+#include <limits>
 
 #include "core/Interfaces.h"
+#include "devices/CalibratedPhProbe.h"
+#include "sim/SimFaults.h"
 
-class SimulatedReactor {
+class SimulatedReactor : public SimFaultControl {
 public:
   struct Params {
     float reactorVolumeL = 2.5f;
@@ -24,6 +30,10 @@ public:
     float sensorLagS = 30.0f;        // respuesta del NDIR + línea de gas
     float ambientC = 25.0f;
   };
+
+  // Módulo de pH ideal (lo que una calibración perfecta recuperaría).
+  static constexpr float kModuleVoltsAtPh7 = 2.5f;
+  static constexpr float kModuleSlopeVPerPh = -0.18f;  // a 25 °C
 
   SimulatedReactor(const FlowActuator& pumpA, const FlowActuator& pumpB,
                    const PowerActuator& stirrer, const FlowActuator* airPump, Params p);
@@ -38,26 +48,42 @@ public:
   void reset();  // agua destilada recién cargada
   void update(uint32_t nowMs);
 
-  PhProbe& ph() { return ph_; }
+  CalibratedPhProbe& ph() { return ph_; }
   TemperatureProbes& temps() { return temps_; }
   GasSensor& co2() { return co2_; }
+  BinaryInput& highLevel() { return level_; }
+  BinaryInput& railPresent() { return rail_; }
+
+  // SimFaultControl
+  void setFault(SimFault f, bool on) override;
+  uint8_t faults() const override { return faults_.load(); }
+  void setProbeBuffer(float ph) override { buffer_.store(ph); }
+  float probeBuffer() const override { return buffer_.load(); }
 
   // Valores "verdaderos" del modelo (diagnóstico).
   float truePh() const { return phTrue_; }
   float headspaceCo2Fraction() const { return x_; }
   float releaseMlMin() const { return releaseMlMin_; }
 
+  // Calibración que recupera exactamente el módulo ideal.
+  static PhCalibration idealCalibration();
+
 private:
   float noise(float amplitude);  // uniforme en [−amplitude, amplitude]
   float computePh() const;
+  bool has(SimFault f) const { return (faults_.load() & static_cast<uint8_t>(f)) != 0; }
 
-  struct SimPh : PhProbe {
+  struct SimPh : CalibratedPhProbe {
     explicit SimPh(SimulatedReactor& r) : r_(r) {}
     bool begin() override { return true; }
     void update(uint32_t) override {}
-    bool healthy() const override { return true; }
-    float ph() const override { return r_.phRead_; }
+    bool healthy() const override;
+    float ph() const override;
+    float volts() const override;
+    void setCalibration(const PhCalibration& cal) override { cal_ = cal; }
+    const PhCalibration& calibration() const override { return cal_; }
     SimulatedReactor& r_;
+    PhCalibration cal_;
   };
   struct SimTemps : TemperatureProbes {
     explicit SimTemps(SimulatedReactor& r) : r_(r) {}
@@ -77,6 +103,14 @@ private:
     float concentrationPct() const override { return r_.co2Read_ * 100.0f; }
     SimulatedReactor& r_;
   };
+  struct SimInput : BinaryInput {
+    SimInput(SimulatedReactor& r, SimFault f, bool activeWhenFault)
+        : r_(r), f_(f), activeWhenFault_(activeWhenFault) {}
+    bool active() const override { return r_.has(f_) == activeWhenFault_; }
+    SimulatedReactor& r_;
+    SimFault f_;
+    bool activeWhenFault_;
+  };
 
   const FlowActuator& pumpA_;
   const FlowActuator& pumpB_;
@@ -87,9 +121,13 @@ private:
   SimPh ph_{*this};
   SimTemps temps_{*this};
   SimCo2 co2_{*this};
+  SimInput level_{*this, SimFault::HighLevel, true};
+  SimInput rail_{*this, SimFault::RailLost, false};
+  std::atomic<uint8_t> faults_{0};
+  std::atomic<float> buffer_{std::numeric_limits<float>::quiet_NaN()};
 
   float a_ = 0, b_ = 0, dissolved_ = 0, x_ = 0;
-  float phTrue_ = 5.8f, phRead_ = 5.8f;
+  float phTrue_ = 5.8f, voltsRead_ = 2.5f;
   float co2Read_ = 0, releaseMlMin_ = 0;
   float tReactor_ = 25.0f, tFeed_ = 25.0f;
   uint32_t lastMs_ = 0;
