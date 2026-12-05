@@ -1,5 +1,7 @@
 #include "comm/PanelJson.h"
 
+#include <cstring>
+
 #include "util/JsonWriter.h"
 
 namespace {
@@ -27,9 +29,113 @@ void recipeObject(JsonWriter& w, const Recipe& r) {
 
 size_t finish(const JsonWriter& w) { return w.ok() ? w.length() : 0; }
 
+int hexNibble(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+
 }  // namespace
 
 namespace panel_json {
+
+const char* pumpName(uint8_t id) {
+  switch (id) {
+    case 0: return "A";
+    case 1: return "B";
+    case 2: return "air";
+  }
+  return "?";
+}
+
+int pumpIdFromName(const char* name) {
+  if (name == nullptr) return -1;
+  for (uint8_t i = 0; i < CalibrationBook::kPumps; ++i)
+    if (std::strcmp(name, pumpName(i)) == 0) return i;
+  return -1;
+}
+
+const char* tempRoleName(int8_t role) {
+  switch (role) {
+    case 0: return "reactor";
+    case 1: return "feedA";
+    case 2: return "feedB";
+  }
+  return nullptr;
+}
+
+int tempRoleFromName(const char* name) {
+  if (name == nullptr) return -1;
+  for (int8_t r = 0; r < 3; ++r)
+    if (std::strcmp(name, tempRoleName(r)) == 0) return r;
+  return -1;
+}
+
+bool parseAddress(const char* hex, uint8_t out[8]) {
+  if (hex == nullptr || std::strlen(hex) != 16) return false;
+  for (int i = 0; i < 8; ++i) {
+    const int hi = hexNibble(hex[2 * i]), lo = hexNibble(hex[2 * i + 1]);
+    if (hi < 0 || lo < 0) return false;
+    out[i] = static_cast<uint8_t>((hi << 4) | lo);
+  }
+  return true;
+}
+
+void formatAddress(const uint8_t addr[8], char out[17]) {
+  static const char* kHex = "0123456789abcdef";
+  for (int i = 0; i < 8; ++i) {
+    out[2 * i] = kHex[addr[i] >> 4];
+    out[2 * i + 1] = kHex[addr[i] & 0x0F];
+  }
+  out[16] = '\0';
+}
+
+size_t calibration(char* buf, size_t cap, const CalView& v) {
+  JsonWriter w(buf, cap);
+  w.beginObject().kvS("type", "cal").beginArray("pumps");
+  for (uint8_t i = 0; i < CalibrationBook::kPumps; ++i) {
+    if (i == 2 && !v.airPresent) continue;
+    const PumpCalibration& c = v.pumps[i];
+    w.beginObject()
+        .kvS("id", pumpName(i))
+        .kvB("saved", v.pumpSaved[i])
+        .kvF("a", c.a(), 4)
+        .kvF("b", c.b(), 4)
+        .kvF("minDuty", c.minDuty(), 3)
+        .kvF("maxLpm", c.maxFlowLpm(), 3)
+        .beginArray("points");
+    for (size_t k = 0; k < v.book->pumpPointCount(i); ++k) {
+      const CalibrationPoint& p = v.book->pumpPoint(i, k);
+      w.beginArray().vF(p.duty, 3).vF(p.lpm, 4).endArray();
+    }
+    w.endArray().endObject();
+  }
+  w.endArray()
+      .beginObject("ph")
+      .kvB("valid", v.ph.valid())
+      .kvB("saved", v.phSaved)
+      .kvF("slope", v.ph.slopeVoltsPerPh(), 5)
+      .kvF("offset", v.ph.offsetVolts(), 4)
+      .kvF("tcal", v.ph.calTempC(), 1)
+      .beginArray("points");
+  for (size_t k = 0; k < v.book->phPointCount(); ++k) {
+    const PhCalPoint& p = v.book->phPoint(k);
+    w.beginArray().vF(p.ph, 2).vF(p.volts, 4).vF(p.tempC, 1).endArray();
+  }
+  w.endArray().endObject().beginArray("probes");
+  for (size_t k = 0; k < v.probeCount; ++k) {
+    char addr[17];
+    formatAddress(v.probes[k].address, addr);
+    w.beginObject().kvS("addr", addr).kvF("t", v.probes[k].tempC, 2);
+    const char* role = tempRoleName(v.probes[k].role);
+    if (role) w.kvS("role", role);
+    else w.kvNull("role");
+    w.endObject();
+  }
+  w.endArray().endObject();
+  return finish(w);
+}
 
 size_t status(char* buf, size_t cap, const StatusView& v) {
   JsonWriter w(buf, cap);
@@ -37,6 +143,7 @@ size_t status(char* buf, size_t cap, const StatusView& v) {
   w.beginObject()
       .kvS("type", "status")
       .kvU("runId", v.runId)
+      .kvU("runNumber", v.runNumber)
       .kvS("state", stateName(v.state))
       .kvF("pumpedS", v.pumpedMs / 1000.0f, 1)
       .kvF("remainingS", v.remainingMs / 1000.0f, 1)
@@ -51,7 +158,24 @@ size_t status(char* buf, size_t cap, const StatusView& v) {
       .kvB("phCal", v.phCalibrated)
       .kvF("phVolts", v.phVolts, 4)
       .kvF("railV", v.railVolts, 1)
-      .beginObject("s")
+      .kvF("maxPumpLpm", v.limits.maxPumpLpm, 3)
+      .kvF("maxAirLpm", v.limits.maxAirLpm, 3);
+  if (v.state == State::Calibrating) {
+    w.beginObject("cal")
+        .kvS("pump", pumpName(v.calPump))
+        .kvF("duty", v.calDuty, 3)
+        .kvF("remainingS", v.calRemainingMs / 1000.0f, 1)
+        .endObject();
+  }
+  if (v.simulation) {
+    w.beginObject("simCtl")
+        .kvB("highLevel", (v.simFaults & 1u) != 0)
+        .kvB("railLost", (v.simFaults & 2u) != 0)
+        .kvB("phDead", (v.simFaults & 4u) != 0)
+        .kvF("buffer", v.simBuffer, 2)
+        .endObject();
+  }
+  w.beginObject("s")
       .kvF("t", s.tMs / 1000.0f, 1)
       .kvF("ph", s.ph, 3)
       .kvF("tR", s.tReactorC, 2)
@@ -67,9 +191,10 @@ size_t status(char* buf, size_t cap, const StatusView& v) {
   return finish(w);
 }
 
-size_t recipeAndPlan(char* buf, size_t cap, const Recipe& r, float reactorVolumeL) {
+size_t recipeAndPlan(char* buf, size_t cap, const Recipe& r, float reactorVolumeL,
+                     const FlowLimits& limits) {
   const ProcessPlan p = ProcessCalculator::plan(r, reactorVolumeL);
-  const RecipeError e = ProcessCalculator::validate(r, reactorVolumeL);
+  const RecipeError e = ProcessCalculator::validate(r, reactorVolumeL, limits);
   JsonWriter w(buf, cap);
   w.beginObject();
   recipeObject(w, r);

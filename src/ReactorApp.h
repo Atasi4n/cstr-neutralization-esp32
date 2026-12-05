@@ -1,6 +1,7 @@
 #pragma once
 // Composición del sistema: crea todos los objetos UNA vez (estáticos) e inyecta
 // dependencias por constructor. Cambiar de modelo de sensor/bomba = cambiar una línea aquí.
+// También aplica los comandos de configuración (calibraciones, sondas) en el loop principal.
 #include <Arduino.h>
 #include <LittleFS.h>
 
@@ -17,6 +18,8 @@
 #include "data/Sample.h"
 #include "data/SettingsStore.h"
 #include "devices/Button.h"
+#include "devices/CalibratedPhProbe.h"
+#include "devices/CalibrationBook.h"
 #include "devices/Pump.h"
 #include "devices/Stirrer.h"
 #include "hal/PwmOutput.h"
@@ -32,18 +35,24 @@
 #include "hal/Ads1115Adc.h"
 #endif
 
-class ReactorApp {
+class ReactorApp : public ConfigHandler {
 public:
   ReactorApp();
   void begin();
   void update();
 
+  // ConfigHandler: corre dentro de controller_.update() (loop principal, solo en Idle).
+  bool applyConfig(const Command& cmd) override;
+
 private:
   void updateSensors(uint32_t nowMs);
   void everySecond(uint32_t nowMs);
   void sendHistoryToNewClients();
+  void broadcastCalibration(int32_t clientId = -1);  // -1 = todos
   Sample buildSample(uint32_t nowMs) const;
   void loadSettings();
+  void publishSnapshot();
+  Pump* pumpById(uint8_t id);
 
   static PumpCalibration defaultPumpCal();
 
@@ -63,30 +72,27 @@ private:
 
   // ── Sensores ──
 #ifdef SIMULATION
-  struct ConstInput : BinaryInput {
-    explicit ConstInput(bool v) : v_(v) {}
-    bool active() const override { return v_; }
-    bool v_;
-  };
   SimulatedReactor sim_{pumpA_, pumpB_, stirrer_, &airPump_};
-  ConstInput highLevel_{false};
-  ConstInput rail_{true};
-  PhProbe& ph_ = sim_.ph();
+  BinaryInput& highLevel_ = sim_.highLevel();
+  BinaryInput& rail_ = sim_.railPresent();
+  CalibratedPhProbe& ph_ = sim_.ph();
   TemperatureProbes& temps_ = sim_.temps();
   GasSensor* co2Sensor_ = &sim_.co2();
   SweepEstimator sweep_{sim_.co2(), airPump_};
   Co2Estimator* co2Estimator_ = &sweep_;
+  SimFaultControl* simControl_ = &sim_;
 #else
   Ads1115Adc adc_{};
   TemperatureArray tempArray_{pins::kOneWire};
   PhSensor phSensor_{adc_, constants::kPhAdcChannel, tempArray_, PhCalibration{}};
   LevelSwitch highLevel_{pins::kLevelHigh};
   RailMonitor rail_{pins::kRail12vSense, constants::kRailDividerRatio};
-  PhProbe& ph_ = phSensor_;
+  CalibratedPhProbe& ph_ = phSensor_;
   TemperatureProbes& temps_ = tempArray_;
   // Sensor de CO2 PENDIENTE de elegir: sin él no hay estimación ni falla Co2Stale.
   GasSensor* co2Sensor_ = nullptr;
   Co2Estimator* co2Estimator_ = nullptr;
+  SimFaultControl* simControl_ = nullptr;
 #endif
 
   // ── Dominio ──
@@ -96,22 +102,27 @@ private:
 
   // ── Interfaz y datos ──
   PhysicalControls controls_{btnStart_, btnPause_, queue_};
-  WebPanel web_{queue_, constants::kReactorVolumeL};
+  WebPanel web_{queue_, constants::kReactorVolumeL, simControl_};
   DataLogger logger_{LittleFS};
   SettingsStore settings_;
+  CalibrationBook calBook_;
 
   PeriodicTimer controlTimer_{constants::kControlPeriodMs};
   PeriodicTimer sensorTimer_{constants::kSensorPeriodMs};
   PeriodicTimer sampleTimer_{constants::kSamplePeriodMs};
+  PeriodicTimer calTimer_{2000};
 
   uint32_t lastRunId_ = 0;
+  uint32_t runNumber_ = 0;  // número del CSV de la corrida actual (persistente en NVS)
   Recipe lastRecipe_{};
   State lastState_ = State::Idle;
   bool wasLogging_ = false;
-  bool pumpsCalibrated_ = false;
+  bool pumpSaved_[CalibrationBook::kPumps] = {};
+  bool phSaved_ = false;
+  bool calDirty_ = true;  // publicar el mensaje "cal" cuanto antes
   bool fsOk_ = false;
 
-  static constexpr size_t kJsonBufSize = 2048;
+  static constexpr size_t kJsonBufSize = 2560;
   static constexpr size_t kHistoryChunk = 30;
   char json_[kJsonBufSize] = {};
 };

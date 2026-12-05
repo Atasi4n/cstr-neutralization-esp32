@@ -21,6 +21,7 @@ public:
 
   JsonWriter& kvS(const char* key, const char* v) { return prefix(key).str(v); }
   JsonWriter& kvB(const char* key, bool v) { return prefix(key).raw(v ? "true" : "false"); }
+  JsonWriter& kvNull(const char* key) { return prefix(key).raw("null"); }
   JsonWriter& kvU(const char* key, uint32_t v) {
     prefix(key);
     return fmt("%lu", static_cast<unsigned long>(v));
