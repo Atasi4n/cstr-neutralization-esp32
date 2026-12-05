@@ -121,3 +121,7 @@ Las reglas de diseño y las decisiones están en [CLAUDE.md](CLAUDE.md).
 | [docs/pendientes-implementacion.md](docs/pendientes-implementacion.md) | Cambios de código y decisiones que faltan, con su ubicación en el código |
 | [docs/operacion-y-calibracion.md](docs/operacion-y-calibracion.md) | Uso del panel, calibraciones, procedimiento de una corrida, fallas |
 | [CLAUDE.md](CLAUDE.md) | Especificación completa: química, hidráulica, arquitectura, API del panel |
+
+## Licencia
+
+[MIT](LICENSE) © 2026 Eduardo Grau
