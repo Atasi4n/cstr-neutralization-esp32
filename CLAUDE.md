@@ -292,6 +292,9 @@ Definidos como `constexpr` en `src/config/Pins.h`.
 ```
 ReactorFirmware/
 ├── CLAUDE.md
+├── README.md
+├── docs/         instalacion, interfaz-electronica, especificacion-componentes,
+│                 pendientes-implementacion, operacion-y-calibracion
 ├── platformio.ini
 ├── src/
 │   ├── main.cpp
