@@ -179,7 +179,7 @@ public:
 - **`PhysicalControls`**: lee los `Button` y empuja `Start` / `PauseStop` a la **misma** cola que la web.
 - **`WebPanel`**: modo **Access Point**, `AsyncWebServer` + `AsyncWebSocket`. Sirve `index.html`, `app.js`,
   `chart.umd.min.js` desde **LittleFS** (sin CDN: no hay internet en AP). Emite JSON 1 Hz; al conectar un cliente
-  envía estado + historial reciente. REST: `GET/POST /api/recipe`, `GET /api/run.csv`, endpoints de calibración.
+  envía estado + historial reciente. REST: ver §12 "API del panel".
 - **`Sample`**: struct compacto: t, pH, T reactor, T alim. A, T alim. B, CO₂ %, CO₂ mL/min, CO₂ acumulado,
   caudales A/B, estado, fallas.
 - **`DataLogger`**: buffer circular en RAM (~600 muestras = 10 min) + CSV por corrida en LittleFS
@@ -298,7 +298,7 @@ ReactorFirmware/
 │   ├── data/     DataLogger, SettingsStore, Sample.h
 │   ├── sim/      SimulatedReactor (solo con -DSIMULATION)
 │   └── util/     MedianFilter.h, PeriodicTimer.h
-├── data/         index.html, app.js, chart.umd.min.js   (→ LittleFS)
+├── data/         index.html, app.js, chart.umd.min.js.gz   (→ LittleFS)
 └── test/         test_state_machine/, test_calculator/, test_calibration/
 ```
 
@@ -324,3 +324,71 @@ Comandos: `pio run`, `pio run -t upload`, `pio device monitor`, `pio run -t uplo
 5. Mostrar **ΔT** respecto a la alimentación (requiere sondas extra).
 6. Concentraciones definitivas de las alimentaciones.
 7. Panel: solo web en AP o también pantalla física local.
+
+---
+
+## 12. Estado de la implementación
+
+`esp32dev` y `sim` compilan; 62 pruebas pasan en `env:native`; el panel está probado contra
+`tools/panel-mock.mjs` (`node tools/panel-mock.mjs` → http://localhost:8080). **Nada probado aún en un ESP32 real.**
+
+### Decisiones de implementación (desvíos o precisiones respecto a lo anterior)
+
+- **Fallas en `Idle`** no pasan a `Fault`: solo bloquean el inicio (encender con el interruptor general
+  apagado o con el NDIR calentando no exige Reset). Desde `Running`/`Paused`/`Stopped` sí van a `Fault`.
+- **`Reset` ignora `EffluentFull`**: Reset = el operador vació el botellón; los totales se ponen a cero al volver a `Idle`.
+- **Estado extra `Calibrating`** (calibración de bombas): solo desde `Idle`; corre una bomba a duty fijo N s y vuelve
+  a `Idle`; `PauseStop` aborta. Solo `HighLevel`/`RailLost` lo llevan a `Fault` (el pH puede no estar calibrado aún).
+- **Comandos de configuración** (`PumpCal*`, `PhCal*`, `TempAssign`) viajan por la MISMA cola; `ReactorController`
+  los acepta solo en `Idle` y los reenvía a `ConfigHandler` (implementado por `ReactorApp`: NVS + calibraciones).
+- **Validación de receta** también contra el caudal máximo calibrado de las bombas (`FlowLimits`).
+- **Interfaces** en `src/core/Interfaces.h` (no en `devices/`) para que el dominio no dependa de dispositivos;
+  extras: `PhProbe`, `TemperatureProbes`, `GasFlowSensor`, `BinaryInput`, `FlowActuator`, `PowerActuator`.
+  `CalibratedPhProbe` (devices) agrega voltaje crudo + calibración.
+- **Particiones `huge_app.csv`**: 3 MB de app, ~900 KB de LittleFS, **sin OTA**.
+- **Corridas**: un CSV por corrida en `/runs/run_NNNN.csv` (número persistente en NVS, namespace `run`);
+  se conservan 10 y se borran las más viejas al iniciar otra o si falta espacio.
+- **Chart.js** se sirve como `data/chart.umd.min.js.gz` (AsyncWebServer agrega `Content-Encoding: gzip`).
+- **JSON del panel** con `JsonWriter` (snprintf sobre buffer fijo, sin heap). ArduinoJson solo para parsear
+  los POST en los callbacks web.
+- **Simulación**: la sonda de pH simulada entrega voltaje y pasa por `PhCalibration` como la real;
+  se puede "sumergir" en un buffer y provocar fallas (`/api/sim/*`).
+- **NVS**: namespaces `pump`, `ph`, `recipe`, `temp` (direcciones de sondas por rol), `run`.
+
+### API del panel
+
+WebSocket `/ws`: `status` (1 Hz), `cal` (cada 2 s y al cambiar), `history` (al conectar).
+REST: `GET/POST /api/recipe`, `POST /api/recipe/preview`, `POST /api/cmd/{start,pause,reset}`,
+`GET /api/run.csv` (corrida actual), `GET /api/runs`, `GET /runs/<archivo>`,
+`POST /api/cal/pump/{run,point,save,clear}`, `POST /api/cal/ph/{capture,save,clear}`, `POST /api/cal/temp`,
+solo simulación: `POST /api/sim/fault`, `POST /api/sim/buffer`.
+
+### Se puede hacer ahora (sin hardware definitivo)
+
+- [x] Calibración de bombas desde el panel (estado `Calibrating`, puntos duty/mL, ajuste, NVS).
+- [x] Calibración de pH desde el panel (buffers 4/7/10, ajuste a temperatura media, NVS).
+- [x] Rechazar recetas cuyo caudal supere el máximo calibrado de la bomba.
+- [x] Guardar varias corridas (`/runs/run_NNNN.csv`), listado y descarga en el panel, borrado de las viejas.
+- [x] Inyección de fallas en `sim` desde el panel (nivel alto, sin 12 V, pH muerto) + sonda en buffer.
+- [x] Asignar sondas DS18B20 a roles por dirección, guardado en NVS.
+- [x] Más pruebas: calibración, `Co2Stale`, cola tras `Fault`, límites de caudal, JSON, simulación
+      (el antirrebote de `LevelSwitch` queda cubierto por las pruebas de `Debouncer`; la clase usa Arduino).
+- [x] Servir Chart.js comprimido (`.gz`, 70 KB).
+- [x] `.gitattributes` (LF).
+- [x] Documentar las decisiones de implementación (arriba).
+- [ ] Probar `env:sim` en cualquier ESP32 de desarrollo (solo USB): Wi-Fi, panel, cola de comandos, CSV,
+      calibraciones y NVS. **Requiere una placa conectada.**
+
+### Bloqueado (requiere decisiones o hardware)
+
+- [ ] Driver del sensor de CO₂ (`GasSensor` + `UartPort`) — falta elegir modelo (decisión 1/3).
+- [ ] Arquitectura de CO₂: barrido (`SweepEstimator`) o flujo directo (`DirectFlowEstimator` + sensor de
+      flujo de gas) — decisión 3. Conectar el estimador elegido en `ReactorApp`.
+- [ ] Driver de bombas definitivo (peristáltica vs diafragma) y su calibración real — decisiones 1/2.
+- [ ] Pines definitivos (`Pins.h`) y relación del divisor de 12 V (`kRailDividerRatio`).
+- [ ] Concentraciones definitivas en la receta por defecto — decisión 6.
+- [ ] ΔT respecto a la alimentación con sondas reales — decisión 5.
+- [ ] Pantalla física local, si se decide — decisión 7.
+- [ ] Pruebas de integración con sensores reales: pH (ADS1115 + sonda), DS18B20, flotador, botones,
+      detección de 12 V.
+- [ ] Ajustar el modelo de `SimulatedReactor` con datos de una corrida real.
