@@ -31,6 +31,14 @@ Los modelos exactos de **sensores y bombas se definirán más tarde**. El códig
 **interfaces** (`Sensor`, `GasSensor`, `Co2Estimator`, `Pump` con `PumpCalibration`) para que cambiar de modelo
 sea agregar una clase nueva y cambiar una línea en `ReactorApp`. No asumir un modelo concreto en la lógica.
 
+**Componentes ya elegidos** (2026-12-05):
+- Placa: **ESP32 Wromkit** (ESP32-WROOM genérica, entradas de 3.3 V).
+- Actuadores: **módulo relé Bestep 5 V** → las bombas y demás actuadores quedan **todo/nada** (sin PWM;
+  el caudal lo fija la bomba). Falta el driver `Relay*` y confirmar nivel de disparo y nº de canales.
+- pH: **sensor de pH con electrodo BNC, salida analógica 0–5 V aprox., alimentación 5 V** (MTLAB SB26;
+  chip y pinout no publicados). La salida supera 3.3 V: requiere ADS1115 o divisor.
+- **Temperatura: no se mide en esta instancia** (`REACTOR_TEMPERATURE=0`).
+
 Candidatos discutidos (solo referencia, nada decidido):
 - pH: sonda de vidrio + módulo analógico **aislado** + ADC externo **ADS1115** (I2C).
 - Temperatura: **DS18B20** sumergible (OneWire), opcionalmente 3 sondas (reactor, alimentación A y B).
@@ -354,6 +362,10 @@ Comandos: `pio run`, `pio run -t upload`, `pio device monitor`, `pio run -t uplo
 - **Simulación**: la sonda de pH simulada entrega voltaje y pasa por `PhCalibration` como la real;
   se puede "sumergir" en un buffer y provocar fallas (`/api/sim/*`).
 - **NVS**: namespaces `pump`, `ph`, `recipe`, `temp` (direcciones de sondas por rol), `run`.
+- **Temperatura opcional** (`src/config/Features.h`, `REACTOR_TEMPERATURE`, por defecto **0**): sin ella no se
+  compila `TemperatureArray`, `temps_` es `NoTemperatureProbes` (NAN), el pH se compensa a 25 °C fijos, el
+  CSV deja vacías las columnas de T y el panel oculta lo marcado `.tempOnly` (status `temp: false`).
+  Reactivar: `build_flags = -DREACTOR_TEMPERATURE=1`.
 
 ### API del panel
 
