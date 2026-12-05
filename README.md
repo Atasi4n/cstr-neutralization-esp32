@@ -1,4 +1,4 @@
-# ReactorFirmware
+# cstr-neutralization-esp32
 
 Firmware para un **reactor químico continuo de tanque agitado (CSTR)** que neutraliza ácido cítrico con
 bicarbonato de sodio. Usa col morada como indicador de color. Corre en un **ESP32** (C++ / Arduino,

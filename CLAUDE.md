@@ -1,4 +1,4 @@
-# ReactorFirmware
+# cstr-neutralization-esp32
 
 Firmware para un **reactor químico continuo (CSTR) de neutralización** ácido cítrico + bicarbonato de sodio,
 con col morada como indicador de color. Corre en un **ESP32**, en **C++ con el framework de Arduino**,
@@ -290,7 +290,7 @@ Definidos como `constexpr` en `src/config/Pins.h`.
 ## 10. Estructura y herramientas
 
 ```
-ReactorFirmware/
+cstr-neutralization-esp32/
 ├── CLAUDE.md
 ├── README.md
 ├── docs/         instalacion, interfaz-electronica, especificacion-componentes,

@@ -47,8 +47,8 @@ Las pruebas de la lógica corren en la PC y necesitan `gcc`:
 ## 2. Obtener el código
 
 ```bash
-git clone <url-del-repositorio> ReactorFirmware
-cd ReactorFirmware
+git clone https://github.com/Atasi4n/cstr-neutralization-esp32.git
+cd cstr-neutralization-esp32
 ```
 
 Abre la carpeta en VS Code: PlatformIO detecta `platformio.ini`.
