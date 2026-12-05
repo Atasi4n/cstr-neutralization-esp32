@@ -9,6 +9,7 @@
 #include "comm/PhysicalControls.h"
 #include "comm/WebPanel.h"
 #include "config/Constants.h"
+#include "config/Features.h"
 #include "config/Pins.h"
 #include "core/Co2Estimator.h"
 #include "core/ReactorController.h"
@@ -31,7 +32,9 @@
 #include "devices/LevelSwitch.h"
 #include "devices/PhSensor.h"
 #include "devices/RailMonitor.h"
+#if REACTOR_TEMPERATURE
 #include "devices/TemperatureArray.h"
+#endif
 #include "hal/Ads1115Adc.h"
 #endif
 
@@ -76,19 +79,29 @@ private:
   BinaryInput& highLevel_ = sim_.highLevel();
   BinaryInput& rail_ = sim_.railPresent();
   CalibratedPhProbe& ph_ = sim_.ph();
+#if REACTOR_TEMPERATURE
   TemperatureProbes& temps_ = sim_.temps();
+#else
+  NoTemperatureProbes noTemps_;
+  TemperatureProbes& temps_ = noTemps_;
+#endif
   GasSensor* co2Sensor_ = &sim_.co2();
   SweepEstimator sweep_{sim_.co2(), airPump_};
   Co2Estimator* co2Estimator_ = &sweep_;
   SimFaultControl* simControl_ = &sim_;
 #else
   Ads1115Adc adc_{};
+#if REACTOR_TEMPERATURE
   TemperatureArray tempArray_{pins::kOneWire};
-  PhSensor phSensor_{adc_, constants::kPhAdcChannel, tempArray_, PhCalibration{}};
+  TemperatureProbes& temps_ = tempArray_;
+#else
+  NoTemperatureProbes noTemps_;
+  TemperatureProbes& temps_ = noTemps_;
+#endif
+  PhSensor phSensor_{adc_, constants::kPhAdcChannel, temps_, PhCalibration{}};
   LevelSwitch highLevel_{pins::kLevelHigh};
   RailMonitor rail_{pins::kRail12vSense, constants::kRailDividerRatio};
   CalibratedPhProbe& ph_ = phSensor_;
-  TemperatureProbes& temps_ = tempArray_;
   // Sensor de CO2 PENDIENTE de elegir: sin él no hay estimación ni falla Co2Stale.
   GasSensor* co2Sensor_ = nullptr;
   Co2Estimator* co2Estimator_ = nullptr;

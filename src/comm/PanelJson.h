@@ -25,6 +25,7 @@ struct StatusView {
   RecipeError recipeError;
   bool simulation;
   bool co2Available;
+  bool temperature;   // hay medición de temperatura (features::kTemperature)
   bool pumpsCalibrated;
   bool phCalibrated;
   float phVolts;      // voltaje crudo de la sonda (para calibrar)

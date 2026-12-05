@@ -17,6 +17,7 @@ let serverRecipe = null;   // receta vigente en el ESP32
 let serverPlan = null;     // plan de la receta vigente (para la eficiencia)
 let formDirty = false;
 let previewValid = true;
+let tempEnabled = false;   // el firmware mide temperatura (status.temp)
 let cmdSentAt = 0;
 let currentRunId = null;
 let t0 = null;             // t (s desde arranque del ESP32) de la primera muestra de la corrida
@@ -223,6 +224,11 @@ function onStatus(st) {
   $('phSwatch').style.background = color;
   $('phColor').textContent = Number.isFinite(s.ph) ? `col morada: ${name}` : 'sin lectura válida';
 
+  if ((st.temp === true) !== tempEnabled) {
+    tempEnabled = st.temp === true;
+    for (const el of document.querySelectorAll('.tempOnly')) el.classList.toggle('hidden', !tempEnabled);
+    if (lastCal) onCal(lastCal);
+  }
   $('tVal').textContent = fmt(s.tR, 2);
   const feeds = [s.tA, s.tB].filter(Number.isFinite);
   $('dtVal').textContent = feeds.length && Number.isFinite(s.tR)
@@ -452,11 +458,12 @@ function onCal(cal) {
 
   const ph = cal.ph;
   $('phPointsBody').innerHTML = ph.points.length
-    ? ph.points.map(([p, v, t]) => `<tr><td>${p.toFixed(2)}</td><td>${v.toFixed(4)} V</td><td>${fmt(t, 1)}</td></tr>`).join('')
-    : '<tr><td colspan="3" class="msg">Sin puntos. Hacen falta 2 o 3 buffers.</td></tr>';
+    ? ph.points.map(([p, v, t]) => `<tr><td>${p.toFixed(2)}</td><td>${v.toFixed(4)} V</td>${tempEnabled ? `<td>${fmt(t, 1)}</td>` : ''}</tr>`).join('')
+    : `<tr><td colspan="${tempEnabled ? 3 : 2}" class="msg">Sin puntos. Hacen falta 2 o 3 buffers.</td></tr>`;
   $('phCalInfo').textContent = ph.valid
     ? `${ph.saved ? 'Guardada' : 'Por defecto'}: ${(ph.slope * 1000).toFixed(1)} mV/pH, ` +
-      `${ph.offset.toFixed(3)} V a pH 0, calibrada a ${fmt(ph.tcal, 1)} °C`
+      `${ph.offset.toFixed(3)} V a pH 0, ` +
+      (tempEnabled ? `calibrada a ${fmt(ph.tcal, 1)} °C` : 'sin compensación de temperatura (25 °C)')
     : 'SIN CALIBRAR: el pH no se mide y el inicio queda bloqueado.';
 
   const roleOptions = (sel) => ['', 'reactor', 'feedA', 'feedB']

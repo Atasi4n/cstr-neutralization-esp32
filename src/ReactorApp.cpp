@@ -50,8 +50,10 @@ void ReactorApp::begin() {
 #ifndef SIMULATION
   Wire.begin(pins::kI2cSda, pins::kI2cScl);
   if (!adc_.begin(Wire)) Serial.println("[reactor] ERROR: ADS1115 no responde");
+#if REACTOR_TEMPERATURE
   if (!tempArray_.begin()) Serial.println("[reactor] AVISO: no hay sondas DS18B20");
   Serial.printf("[reactor] sondas de temperatura: %u\n", tempArray_.probeCount());
+#endif
   highLevel_.begin();
   rail_.begin();
 #endif
@@ -83,7 +85,7 @@ void ReactorApp::loadSettings() {
   phSaved_ = settings_.loadPh(phCal);
   if (phSaved_) ph_.setCalibration(phCal);
 
-#ifndef SIMULATION
+#if !defined(SIMULATION) && REACTOR_TEMPERATURE
   for (uint8_t role = 0; role < kTempRoleCount; ++role) {
     uint8_t addr[8];
     if (settings_.loadTempRole(role, addr) &&
@@ -156,8 +158,8 @@ bool ReactorApp::applyConfig(const Command& cmd) {
       return true;
 
     case CommandType::TempAssign:
-#ifdef SIMULATION
-      return false;  // las sondas simuladas no tienen dirección
+#if defined(SIMULATION) || !REACTOR_TEMPERATURE
+      return false;  // sin temperatura, o sondas simuladas sin dirección
 #else
       if (a.target >= kTempRoleCount) return false;
       if (!tempArray_.assign(static_cast<TempRole>(a.target), a.address)) return false;
@@ -189,7 +191,9 @@ void ReactorApp::updateSensors(uint32_t nowMs) {
 #ifdef SIMULATION
   sim_.update(nowMs);
 #else
+#if REACTOR_TEMPERATURE
   tempArray_.update(nowMs);
+#endif
   phSensor_.update(nowMs);
   highLevel_.update(nowMs);
   rail_.update(nowMs);
@@ -273,6 +277,7 @@ void ReactorApp::everySecond(uint32_t nowMs) {
   v.reject = controller_.lastReject();
   v.recipeError = controller_.lastRecipeError();
   v.co2Available = co2Estimator_ != nullptr;
+  v.temperature = features::kTemperature;
   v.pumpsCalibrated = pumpSaved_[0] && pumpSaved_[1];
   v.phCalibrated = ph_.calibration().valid();
   v.phVolts = ph_.volts();
@@ -310,7 +315,7 @@ void ReactorApp::broadcastCalibration(int32_t clientId) {
 
   ProbeView probes[4] = {};
   size_t n = 0;
-#ifndef SIMULATION
+#if !defined(SIMULATION) && REACTOR_TEMPERATURE
   for (uint8_t i = 0; i < tempArray_.probeCount() && n < 4; ++i, ++n) {
     memcpy(probes[n].address, tempArray_.address(i), 8);
     probes[n].tempC = tempArray_.probeTempC(i);

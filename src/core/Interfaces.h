@@ -2,6 +2,7 @@
 // Interfaces base entre dominio y dispositivos (inversión de dependencias).
 // El dominio solo conoce estas abstracciones; cambiar de modelo de sensor o bomba
 // es agregar una implementación en devices/ y cambiar una línea en ReactorApp.
+#include <cmath>
 #include <cstdint>
 
 // ── Sensores ─────────────────────────────────────────────────
@@ -39,6 +40,15 @@ class TemperatureProbes : public Sensor {
 public:
   virtual float tempC(TempRole role) const = 0;  // NAN si la sonda no existe o falló
   // healthy() == la sonda del REACTOR tiene lectura reciente
+};
+
+// Sin medición de temperatura: siempre NAN (el pH usa 25 °C de referencia).
+class NoTemperatureProbes : public TemperatureProbes {
+public:
+  bool begin() override { return true; }
+  void update(uint32_t) override {}
+  bool healthy() const override { return true; }
+  float tempC(TempRole) const override { return NAN; }
 };
 
 // Entrada binaria ya filtrada (antirrebote) en términos de dominio.

@@ -170,8 +170,8 @@ const logging = () => state === 'running' || state === 'paused' ||
 function status() {
   const t = (Date.now() - boot) / 1000, q1 = state === 'running' ? recipe.pumpFlowLpm : 0;
   const volts = probeVolts();
-  const s = { t, ph: voltsToPh(volts), tR: 25 - (q1 > 0 ? 0.2 : 0) + (Math.random() - 0.5) * 0.04,
-              tA: 25, tB: null, co2Pct: x * 100, co2Rate, co2Cum, qA: q1, qB: q1 };
+  // Temperatura desactivada en esta instancia (REACTOR_TEMPERATURE=0): sin lecturas.
+  const s = { t, ph: voltsToPh(volts), tR: null, tA: null, tB: null, co2Pct: x * 100, co2Rate, co2Cum, qA: q1, qB: q1 };
   if (state === 'calibrating') {  // caudal estimado de la bomba que se calibra
     const est = (id) => (calRun.pump === id ? Math.max(0, pumps[id].a * calRun.duty + pumps[id].b) : 0);
     s.qA = est('A');
@@ -185,7 +185,7 @@ function status() {
   if (history.length > 600) history.shift();
   const st = { type: 'status', runId, runNumber, state, pumpedS: pumpedMs / 1000,
            remainingS: Math.max(0, recipe.durationS - pumpedMs / 1000), logging: logging(),
-           faults: faults(), latched, reject, recipeError, sim: true, co2: true,
+           faults: faults(), latched, reject, recipeError, sim: true, co2: true, temp: false,
            pumpsCal: pumps.A.saved && pumps.B.saved, phCal: phCal.valid, phVolts: volts, railV: null,
            ...limits(), simCtl: { ...sim }, s };
   if (state === 'calibrating')

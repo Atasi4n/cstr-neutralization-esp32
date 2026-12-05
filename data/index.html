@@ -131,7 +131,7 @@
       <div class="value"><span id="phSwatch" class="swatch"></span><span id="phVal">—</span></div>
       <div class="sub" id="phColor">—</div>
     </div>
-    <div class="metric">
+    <div class="metric tempOnly hidden">
       <div class="label">Temperatura reactor</div>
       <div class="value"><span id="tVal">—</span><span class="unit">°C</span></div>
       <div class="sub" id="dtVal">ΔT vs alimentación: —</div>
@@ -238,7 +238,7 @@
 
     <div class="sub-card">
       <h3>Sonda de pH</h3>
-      <p class="msg">Lectura actual: <b id="phVoltsTxt">—</b> V · <b id="phTempTxt">—</b> °C.
+      <p class="msg">Lectura actual: <b id="phVoltsTxt">—</b> V<span class="tempOnly hidden"> · <b id="phTempTxt">—</b> °C</span>.
         Enjuagar con agua destilada entre buffers y esperar a que el voltaje se estabilice.</p>
       <div class="inline">
         <label>pH del buffer
@@ -249,7 +249,7 @@
       </div>
       <div class="table-wrap" style="margin-top:10px">
         <table>
-          <thead><tr><th>pH buffer</th><th>Voltaje</th><th>T (°C)</th></tr></thead>
+          <thead><tr><th>pH buffer</th><th>Voltaje</th><th class="tempOnly hidden">T (°C)</th></tr></thead>
           <tbody id="phPointsBody"></tbody>
         </table>
       </div>
@@ -261,7 +261,7 @@
       </div>
     </div>
 
-    <div class="sub-card">
+    <div class="sub-card tempOnly hidden">
       <h3>Sondas de temperatura</h3>
       <div class="table-wrap">
         <table>

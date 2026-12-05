@@ -154,6 +154,7 @@ size_t status(char* buf, size_t cap, const StatusView& v) {
       .kvS("recipeError", recipeErrorName(v.recipeError))
       .kvB("sim", v.simulation)
       .kvB("co2", v.co2Available)
+      .kvB("temp", v.temperature)
       .kvB("pumpsCal", v.pumpsCalibrated)
       .kvB("phCal", v.phCalibrated)
       .kvF("phVolts", v.phVolts, 4)
