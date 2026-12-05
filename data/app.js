@@ -8,7 +8,9 @@ const MAX_POINTS = 7200; // 2 h a 1 Hz en el navegador (el ESP32 solo guarda 10 
 
 const STATE_TEXT = {
   idle: 'En espera', running: 'En marcha', paused: 'En pausa', stopped: 'Detenido', fault: 'FALLA',
+  calibrating: 'Calibrando bomba',
 };
+const ROLE_TEXT = { reactor: 'Reactor', feedA: 'Alimentación A', feedB: 'Alimentación B' };
 
 let lastStatus = null;
 let serverRecipe = null;   // receta vigente en el ESP32
@@ -115,6 +117,7 @@ function connect() {
     $('conn').textContent = 'conectado';
     $('conn').classList.remove('off');
     loadRecipe();
+    loadRuns();
   };
   ws.onclose = () => {
     $('conn').textContent = 'sin conexión — reintentando…';
@@ -128,6 +131,7 @@ function connect() {
     try { msg = JSON.parse(ev.data); } catch { return; }
     if (msg.type === 'status') onStatus(msg);
     else if (msg.type === 'history') onHistory(msg);
+    else if (msg.type === 'cal') onCal(msg);
   };
 }
 
@@ -186,9 +190,13 @@ function onStatus(st) {
   // Botones
   const connected = ws && ws.readyState === WebSocket.OPEN;
   $('btnStart').disabled = !connected || !['idle', 'paused'].includes(st.state);
-  $('btnPause').disabled = !connected || !['running', 'paused'].includes(st.state);
-  $('btnPause').textContent = st.state === 'paused' ? 'Stop' : 'Pausa';
+  $('btnPause').disabled = !connected || !['running', 'paused', 'calibrating'].includes(st.state);
+  $('btnPause').textContent =
+    st.state === 'paused' ? 'Stop' : st.state === 'calibrating' ? 'Abortar' : 'Pausa';
   $('btnReset').disabled = !connected || !['stopped', 'fault'].includes(st.state);
+
+  updateCalibrationStatus(st, connected);
+  if (prev && prev.state !== st.state) loadRuns();
 
   // Rechazo del último comando (se muestra solo justo después de enviarlo).
   if (Date.now() - cmdSentAt < 3000 && st.reject !== 'ok') {
@@ -196,6 +204,10 @@ function onStatus(st) {
     if (st.reject === 'receta invalida') txt += ` (${st.recipeError})`;
     $('cmdMsg').textContent = txt;
     $('cmdMsg').className = 'msg bad';
+  }
+  if (Date.now() - calSentAt < 3000 && st.reject !== 'ok') {
+    $('calMsg').textContent = `Rechazado: ${st.reject}`;
+    $('calMsg').className = 'msg bad';
   }
 
   // Progreso
@@ -372,6 +384,158 @@ $('btnApply').onclick = async () => {
 $('btnRevert').onclick = () => {
   formDirty = false;
   loadRecipe();
+};
+
+// ── Corridas guardadas ───────────────────────────────────────
+async function loadRuns() {
+  try {
+    const runs = await (await fetch('/api/runs')).json();
+    runs.sort((a, b) => b.name.localeCompare(a.name));  // más reciente primero
+    $('runsBody').innerHTML = runs.length
+      ? runs.map((r) => `<tr><td>${r.name}</td><td>${(r.size / 1024).toFixed(1)} KB</td>` +
+          `<td><a href="/runs/${encodeURIComponent(r.name)}" download="${r.name}">Descargar</a></td></tr>`).join('')
+      : '<tr><td colspan="3" class="msg">Todavía no hay corridas.</td></tr>';
+  } catch { /* sin conexión */ }
+}
+$('btnRuns').onclick = loadRuns;
+
+// ── Calibración ──────────────────────────────────────────────
+let calSentAt = 0;
+let lastCal = null;
+let lastCalRun = null;  // {pump, dutyPct, seconds} de la última corrida de calibración
+
+async function postJson(url, body) {
+  const r = await fetch(url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!r.ok) throw new Error(await r.text());
+}
+
+async function calAction(url, body, okText) {
+  calSentAt = Date.now();
+  $('calMsg').textContent = 'enviado…';
+  $('calMsg').className = 'msg';
+  try {
+    await postJson(url, body);
+    setTimeout(() => {
+      if ($('calMsg').textContent === 'enviado…') $('calMsg').textContent = okText || '';
+    }, 1500);
+  } catch (e) {
+    $('calMsg').textContent = `Error: ${e.message}`;
+    $('calMsg').className = 'msg bad';
+  }
+}
+
+function selectedPump() { return $('calPump').value; }
+
+function renderPumpCal() {
+  if (!lastCal) return;
+  const p = lastCal.pumps.find((x) => x.id === selectedPump());
+  if (!p) {
+    $('calPointsBody').innerHTML = '';
+    $('calPumpInfo').textContent = 'Bomba no disponible.';
+    return;
+  }
+  $('calPointsBody').innerHTML = p.points.length
+    ? p.points.map(([d, l]) => `<tr><td>${(d * 100).toFixed(0)} %</td><td>${l.toFixed(3)}</td></tr>`).join('')
+    : '<tr><td colspan="2" class="msg">Sin puntos. Hacen falta al menos 2 duties distintos.</td></tr>';
+  $('calPumpInfo').textContent =
+    `${p.saved ? 'Guardada' : 'SIN CALIBRAR (valores por defecto)'}: caudal = ${fmt(p.a, 3)}·duty ` +
+    `${p.b >= 0 ? '+' : '−'} ${fmt(Math.abs(p.b), 3)} L/min · arranque ${fmt(p.minDuty * 100, 0)} % · ` +
+    `máximo ${fmt(p.maxLpm, 3)} L/min`;
+}
+
+function onCal(cal) {
+  lastCal = cal;
+  renderPumpCal();
+
+  const ph = cal.ph;
+  $('phPointsBody').innerHTML = ph.points.length
+    ? ph.points.map(([p, v, t]) => `<tr><td>${p.toFixed(2)}</td><td>${v.toFixed(4)} V</td><td>${fmt(t, 1)}</td></tr>`).join('')
+    : '<tr><td colspan="3" class="msg">Sin puntos. Hacen falta 2 o 3 buffers.</td></tr>';
+  $('phCalInfo').textContent = ph.valid
+    ? `${ph.saved ? 'Guardada' : 'Por defecto'}: ${(ph.slope * 1000).toFixed(1)} mV/pH, ` +
+      `${ph.offset.toFixed(3)} V a pH 0, calibrada a ${fmt(ph.tcal, 1)} °C`
+    : 'SIN CALIBRAR: el pH no se mide y el inicio queda bloqueado.';
+
+  const roleOptions = (sel) => ['', 'reactor', 'feedA', 'feedB']
+    .map((r) => `<option value="${r}"${r === (sel || '') ? ' selected' : ''}>${r ? ROLE_TEXT[r] : '— sin rol —'}</option>`)
+    .join('');
+  // No redibujar mientras el usuario tiene un select abierto/enfocado.
+  if (!document.activeElement || !document.activeElement.closest || !document.activeElement.closest('#probesBody')) {
+    $('probesBody').innerHTML = cal.probes.length
+      ? cal.probes.map((p) => `<tr><td><code>${p.addr}</code></td><td>${fmt(p.t, 2)}</td>` +
+          `<td><select data-addr="${p.addr}">${roleOptions(p.role)}</select></td></tr>`).join('')
+      : '<tr><td colspan="3" class="msg">No se detectaron sondas DS18B20.</td></tr>';
+  }
+}
+
+$('calPump').onchange = renderPumpCal;
+
+$('probesBody').addEventListener('change', (ev) => {
+  const sel = ev.target.closest('select[data-addr]');
+  if (!sel || !sel.value) return;
+  calAction('/api/cal/temp', { role: sel.value, addr: sel.dataset.addr }, 'sonda asignada');
+});
+
+$('btnCalRun').onclick = () => {
+  lastCalRun = { pump: selectedPump(), dutyPct: Number($('calDuty').value), seconds: Number($('calSeconds').value) };
+  calAction('/api/cal/pump/run', lastCalRun);
+};
+
+$('btnCalPoint').onclick = () => {
+  const ml = Number($('calMl').value);
+  if (!lastCalRun || lastCalRun.pump !== selectedPump()) {
+    // Sin corrida en esta sesión: usar lo que está en el formulario.
+    lastCalRun = { pump: selectedPump(), dutyPct: Number($('calDuty').value), seconds: Number($('calSeconds').value) };
+  }
+  calAction('/api/cal/pump/point', { ...lastCalRun, ml }, 'punto agregado');
+  $('calMl').value = '';
+};
+
+$('btnCalSave').onclick = () =>
+  calAction('/api/cal/pump/save', { pump: selectedPump(), minDutyPct: Number($('calMinDuty').value) }, 'calibración guardada');
+$('btnCalClear').onclick = () => calAction('/api/cal/pump/clear', { pump: selectedPump() }, 'puntos borrados');
+$('btnPhCapture').onclick = () => calAction('/api/cal/ph/capture', { ph: Number($('phBuffer').value) }, 'punto capturado');
+$('btnPhSave').onclick = () => calAction('/api/cal/ph/save', undefined, 'calibración guardada');
+$('btnPhClear').onclick = () => calAction('/api/cal/ph/clear', undefined, 'puntos borrados');
+
+function updateCalibrationStatus(st, connected) {
+  const idle = connected && st.state === 'idle';
+  for (const id of ['btnCalRun', 'btnCalPoint', 'btnCalSave', 'btnCalClear', 'btnPhCapture', 'btnPhSave', 'btnPhClear'])
+    $(id).disabled = !idle;
+
+  if (st.state === 'calibrating' && st.cal) {
+    $('calRunMsg').textContent = `Bomba ${st.cal.pump} a ${(st.cal.duty * 100).toFixed(0)} %: ` +
+      `faltan ${fmtDuration(st.cal.remainingS)}. Al terminar, ingresar los mL recogidos.`;
+    $('calRunMsg').className = 'msg';
+  } else if (lastCalRun && prevStateWasCal) {
+    $('calRunMsg').textContent = `Listo. Medir el volumen recogido de la bomba ${lastCalRun.pump} e ingresarlo.`;
+  }
+  prevStateWasCal = st.state === 'calibrating';
+
+  $('phVoltsTxt').textContent = fmt(st.phVolts, 4);
+  $('phTempTxt').textContent = fmt(st.s.tR, 1);
+  $('maxFlowTxt').textContent = `máx. bomba ${fmt(st.maxPumpLpm, 2)} L/min, aire ${fmt(st.maxAirLpm, 2)} L/min`;
+
+  // Simulación
+  for (const el of document.querySelectorAll('.simOnly')) el.classList.toggle('hidden', !st.sim);
+  if (st.sim && st.simCtl) {
+    for (const cb of document.querySelectorAll('#simCard input[data-fault]'))
+      if (document.activeElement !== cb) cb.checked = !!st.simCtl[cb.dataset.fault];
+    if (document.activeElement !== $('simBuffer'))
+      $('simBuffer').value = Number.isFinite(st.simCtl.buffer) ? st.simCtl.buffer.toFixed(2) : '';
+  }
+}
+let prevStateWasCal = false;
+
+for (const cb of document.querySelectorAll('#simCard input[data-fault]')) {
+  cb.onchange = () => postJson('/api/sim/fault', { fault: cb.dataset.fault, on: cb.checked }).catch(() => {});
+}
+$('simBuffer').onchange = () => {
+  const v = $('simBuffer').value;
+  postJson('/api/sim/buffer', { ph: v === '' ? null : Number(v) }).catch(() => {});
 };
 
 connect();

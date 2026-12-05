@@ -28,10 +28,11 @@
   .badge.running { background: var(--ok); color: var(--btn-text); }
   .badge.paused, .badge.stopped { background: var(--warn); color: var(--btn-text); }
   .badge.fault { background: var(--bad); color: var(--btn-text); }
-  .badge.sim { background: var(--accent); color: var(--btn-text); }
+  .badge.sim, .badge.calibrating { background: var(--accent); color: var(--btn-text); }
   .conn { font-size: 13px; color: var(--muted); }
   .conn.off { color: var(--bad); font-weight: 600; }
-  main { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid;
+         grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .banner { padding: 10px 14px; border-radius: 8px; background: var(--bad); color: var(--btn-text);
             font-weight: 600; }
   .banner.warn { background: var(--warn); }
@@ -71,6 +72,23 @@
   .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
   a { color: var(--accent); }
   .note { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+  details.card > summary { cursor: pointer; font-size: 14px; text-transform: uppercase;
+                           letter-spacing: .04em; color: var(--muted); font-weight: 600; }
+  details.card[open] > summary { margin-bottom: 12px; }
+  .sub-card { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
+  .sub-card:first-of-type { border-top: 0; padding-top: 0; margin-top: 0; }
+  .sub-card h3 { font-size: 14px; margin: 0 0 8px; }
+  .inline { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; }
+  .inline label { min-width: 120px; flex: 1 1 120px; }
+  .inline button { flex: 0 0 auto; }
+  select { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px;
+           background: var(--bg); color: var(--text); width: 100%; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  .table-wrap { overflow-x: auto; }
+  .toggle { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 14px; }
+  .toggle input { width: auto; }
   @media (max-width: 480px) {
     button { flex: 1 1 100px; min-width: 0; }
     .metric .value { font-size: 22px; }
@@ -139,7 +157,7 @@
     <h2>pH y CO₂ vs tiempo</h2>
     <div class="chart-wrap"><canvas id="chart"></canvas></div>
     <div class="row">
-      <a id="csvLink" href="/api/run.csv" download="corrida.csv">Descargar CSV de la corrida</a>
+      <a id="csvLink" href="/api/run.csv" download="corrida.csv">Descargar CSV de la corrida actual</a>
       <span class="msg">El CO₂ va atrasado respecto al pH (espacio de cabeza + respuesta del sensor).</span>
     </div>
   </section>
@@ -167,8 +185,102 @@
       <span id="recipeMsg" class="msg"></span>
     </div>
     <p class="note">La receta solo se puede cambiar con el reactor en espera. El inicio se bloquea si el
-      efluente supera el 90 % del botellón.</p>
+      efluente supera el 90 % del botellón o si las bombas no alcanzan el caudal
+      (<span id="maxFlowTxt">máx. —</span>).</p>
   </section>
+
+  <section class="card">
+    <h2>Corridas guardadas</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Archivo</th><th>Tamaño</th><th></th></tr></thead>
+        <tbody id="runsBody"><tr><td colspan="3" class="msg">—</td></tr></tbody>
+      </table>
+    </div>
+    <div class="row">
+      <button id="btnRuns" type="button" class="secondary">Actualizar lista</button>
+      <span class="msg">Se conservan las últimas 10; las más viejas se borran al iniciar otra.</span>
+    </div>
+  </section>
+
+  <details class="card" id="calCard">
+    <summary>Calibración</summary>
+    <p class="note" style="margin-top:0">Solo con el reactor en espera.</p>
+
+    <div class="sub-card">
+      <h3>Bombas</h3>
+      <div class="inline">
+        <label>Bomba
+          <select id="calPump"><option value="A">A (ácido)</option><option value="B">B (bicarbonato)</option>
+            <option value="air">Aire de barrido</option></select></label>
+        <label>Duty (%)<input id="calDuty" type="number" min="1" max="100" step="1" value="60"></label>
+        <label>Duración (s)<input id="calSeconds" type="number" min="5" max="600" step="5" value="60"></label>
+        <button id="btnCalRun" type="button">Correr bomba</button>
+      </div>
+      <p class="msg" id="calRunMsg">Desconectar la salida de la bomba del reactor y recoger en una probeta.</p>
+      <div class="inline">
+        <label>mL recogidos<input id="calMl" type="number" min="0" step="1"></label>
+        <button id="btnCalPoint" type="button" class="secondary">Agregar punto</button>
+      </div>
+      <div class="table-wrap" style="margin-top:10px">
+        <table>
+          <thead><tr><th>Duty</th><th>Caudal (L/min)</th></tr></thead>
+          <tbody id="calPointsBody"></tbody>
+        </table>
+      </div>
+      <div class="inline" style="margin-top:10px">
+        <label>Duty mínimo de arranque (%)<input id="calMinDuty" type="number" min="0" max="99" step="1" value="15"></label>
+        <button id="btnCalSave" type="button">Guardar calibración</button>
+        <button id="btnCalClear" type="button" class="secondary">Borrar puntos</button>
+      </div>
+      <p class="msg" id="calPumpInfo">—</p>
+    </div>
+
+    <div class="sub-card">
+      <h3>Sonda de pH</h3>
+      <p class="msg">Lectura actual: <b id="phVoltsTxt">—</b> V · <b id="phTempTxt">—</b> °C.
+        Enjuagar con agua destilada entre buffers y esperar a que el voltaje se estabilice.</p>
+      <div class="inline">
+        <label>pH del buffer
+          <select id="phBuffer"><option>4.00</option><option selected>7.00</option><option>10.00</option></select></label>
+        <button id="btnPhCapture" type="button">Capturar</button>
+        <button id="btnPhSave" type="button">Guardar calibración</button>
+        <button id="btnPhClear" type="button" class="secondary">Borrar puntos</button>
+      </div>
+      <div class="table-wrap" style="margin-top:10px">
+        <table>
+          <thead><tr><th>pH buffer</th><th>Voltaje</th><th>T (°C)</th></tr></thead>
+          <tbody id="phPointsBody"></tbody>
+        </table>
+      </div>
+      <p class="msg" id="phCalInfo">—</p>
+      <div class="inline simOnly hidden" style="margin-top:6px">
+        <label>Simulación: sonda en
+          <select id="simBuffer"><option value="">el reactor</option><option>4.00</option>
+            <option>7.00</option><option>10.00</option></select></label>
+      </div>
+    </div>
+
+    <div class="sub-card">
+      <h3>Sondas de temperatura</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Dirección</th><th>T (°C)</th><th>Rol</th></tr></thead>
+          <tbody id="probesBody"></tbody>
+        </table>
+      </div>
+      <p class="msg" id="probesMsg"></p>
+    </div>
+    <p class="msg" id="calMsg"></p>
+  </details>
+
+  <details class="card simOnly hidden" id="simCard">
+    <summary>Simulación: fallas</summary>
+    <p class="note" style="margin-top:0">Provoca fallas en el modelo para probar FALLA y Reset.</p>
+    <label class="toggle"><input type="checkbox" data-fault="highLevel"> Flotador de nivel alto</label>
+    <label class="toggle"><input type="checkbox" data-fault="railLost"> Sin 12 V (interruptor general)</label>
+    <label class="toggle"><input type="checkbox" data-fault="phDead"> Sonda de pH sin lectura</label>
+  </details>
 </main>
 
 <script src="chart.umd.min.js"></script>
