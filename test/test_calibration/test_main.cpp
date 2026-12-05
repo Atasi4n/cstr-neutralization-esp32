@@ -3,6 +3,7 @@
 
 #include <cmath>
 
+#include "devices/CalibrationBook.h"
 #include "devices/PhCalibration.h"
 #include "devices/PumpCalibration.h"
 #include "util/MedianFilter.h"
@@ -126,8 +127,64 @@ void test_periodic_timer_wraparound() {
   TEST_ASSERT_TRUE(t.due(0x00000060u));   // pasaron 112 ms
 }
 
+// ── CalibrationBook ──────────────────────────────────────────
+void test_book_pump_points_and_fit() {
+  CalibrationBook book;
+  // 60 s a 30/60/90 % -> 100/250/400 mL  =>  flow = 0.5·duty − 0.05
+  TEST_ASSERT_TRUE(book.addPumpPoint(0, 0.3f, 60, 100));
+  TEST_ASSERT_TRUE(book.addPumpPoint(0, 0.6f, 60, 250));
+  TEST_ASSERT_TRUE(book.addPumpPoint(0, 0.9f, 60, 400));
+  TEST_ASSERT_EQUAL(3, book.pumpPointCount(0));
+  TEST_ASSERT_EQUAL(0, book.pumpPointCount(1));
+  PumpCalibration cal(1.0f, 0.0f, 0.0f);
+  TEST_ASSERT_TRUE(book.fitPump(0, 0.2f, cal));
+  TEST_ASSERT_FLOAT_WITHIN(1e-4f, 0.5f, cal.a());
+  TEST_ASSERT_FLOAT_WITHIN(1e-4f, -0.05f, cal.b());
+  TEST_ASSERT_FLOAT_WITHIN(1e-4f, 0.2f, cal.minDuty());
+}
+
+void test_book_pump_rejects_and_keeps_calibration() {
+  CalibrationBook book;
+  TEST_ASSERT_FALSE(book.addPumpPoint(3, 0.5f, 60, 100));   // bomba inexistente
+  TEST_ASSERT_FALSE(book.addPumpPoint(0, 0.5f, 0, 100));    // sin tiempo
+  TEST_ASSERT_FALSE(book.addPumpPoint(0, 0.5f, 60, -1));    // mL negativos
+  TEST_ASSERT_TRUE(book.addPumpPoint(0, 0.5f, 60, 100));
+  PumpCalibration cal(0.7f, 0.0f, 0.1f);
+  TEST_ASSERT_FALSE(book.fitPump(0, 0.1f, cal));  // un solo punto
+  TEST_ASSERT_EQUAL_FLOAT(0.7f, cal.a());
+  book.clearPump(0);
+  TEST_ASSERT_EQUAL(0, book.pumpPointCount(0));
+}
+
+void test_book_pump_keeps_last_points_when_full() {
+  CalibrationBook book;
+  for (int i = 0; i < 10; ++i) book.addPumpPoint(1, 0.1f + 0.08f * i, 60, 50.0f * (i + 1));
+  TEST_ASSERT_EQUAL(CalibrationBook::kMaxPumpPoints, book.pumpPointCount(1));
+  TEST_ASSERT_FLOAT_WITHIN(1e-5f, 0.1f + 0.08f * 2, book.pumpPoint(1, 0).duty);  // descartó 2
+}
+
+void test_book_ph_capture_replace_and_fit() {
+  CalibrationBook book;
+  TEST_ASSERT_TRUE(book.addPhPoint(7.0f, 2.40f, 24.0f));
+  TEST_ASSERT_TRUE(book.addPhPoint(7.0f, volts(7.0f), 25.0f));  // recaptura: reemplaza
+  TEST_ASSERT_EQUAL(1, book.phPointCount());
+  PhCalibration cal;
+  TEST_ASSERT_FALSE(book.fitPh(cal));  // falta un punto
+  TEST_ASSERT_TRUE(book.addPhPoint(4.0f, volts(4.0f), 25.0f));
+  TEST_ASSERT_TRUE(book.addPhPoint(10.0f, volts(10.0f), 25.0f));
+  TEST_ASSERT_FALSE(book.addPhPoint(1.0f, volts(1.0f), 25.0f));  // ya hay 3
+  TEST_ASSERT_TRUE(book.fitPh(cal));
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 6.3f, cal.phFor(volts(6.3f), 25.0f));
+  TEST_ASSERT_FLOAT_WITHIN(0.1f, 25.0f, cal.calTempC());
+  TEST_ASSERT_FALSE(book.addPhPoint(7.0f, NAN, 25.0f));  // sin lectura
+}
+
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_book_pump_points_and_fit);
+  RUN_TEST(test_book_pump_rejects_and_keeps_calibration);
+  RUN_TEST(test_book_pump_keeps_last_points_when_full);
+  RUN_TEST(test_book_ph_capture_replace_and_fit);
   RUN_TEST(test_pump_fit_and_duty);
   RUN_TEST(test_pump_min_duty);
   RUN_TEST(test_pump_fit_rejects_bad_points);

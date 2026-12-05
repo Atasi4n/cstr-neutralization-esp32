@@ -161,8 +161,106 @@ void test_sim_acid_and_base_excess() {
   TEST_ASSERT_FLOAT_WITHIN(0.3f, 8.2f, base.sim.truePh());
 }
 
+// ── Calibración en el panel ─────────────────────────────────
+void test_address_roundtrip_and_names() {
+  uint8_t a[8];
+  TEST_ASSERT_TRUE(panel_json::parseAddress("28FF4a0001020304", a));
+  TEST_ASSERT_EQUAL_HEX8(0x28, a[0]);
+  TEST_ASSERT_EQUAL_HEX8(0x4a, a[2]);
+  char out[17];
+  panel_json::formatAddress(a, out);
+  TEST_ASSERT_EQUAL_STRING("28ff4a0001020304", out);
+  TEST_ASSERT_FALSE(panel_json::parseAddress("28ff", a));
+  TEST_ASSERT_FALSE(panel_json::parseAddress("zzff4a0001020304", a));
+  TEST_ASSERT_EQUAL(2, panel_json::pumpIdFromName("air"));
+  TEST_ASSERT_EQUAL(-1, panel_json::pumpIdFromName("C"));
+  TEST_ASSERT_EQUAL(1, panel_json::tempRoleFromName("feedA"));
+}
+
+void test_calibration_json() {
+  CalibrationBook book;
+  book.addPumpPoint(0, 0.5f, 60, 250);
+  book.addPhPoint(7.0f, 2.5f, 25.0f);
+  ProbeView probes[2] = {{{0x28, 1, 2, 3, 4, 5, 6, 7}, 24.5f, 0}, {{0x28, 9, 9, 9, 9, 9, 9, 9}, NAN, -1}};
+  CalView v{};
+  v.book = &book;
+  v.pumps[0] = PumpCalibration(0.5f, 0.0f, 0.15f);
+  v.pumpSaved[0] = true;
+  v.airPresent = true;
+  v.ph = SimulatedReactor::idealCalibration();
+  v.probes = probes;
+  v.probeCount = 2;
+  char buf[2560];
+  TEST_ASSERT_TRUE(panel_json::calibration(buf, sizeof buf, v) > 0);
+  TEST_ASSERT_TRUE(contains(buf, "\"id\":\"A\",\"saved\":true"));
+  TEST_ASSERT_TRUE(contains(buf, "\"points\":[[0.500,0.2500]]"));
+  TEST_ASSERT_TRUE(contains(buf, "\"maxLpm\":0.500"));
+  TEST_ASSERT_TRUE(contains(buf, "\"id\":\"air\""));
+  TEST_ASSERT_TRUE(contains(buf, "\"ph\":{\"valid\":true"));
+  TEST_ASSERT_TRUE(contains(buf, "\"addr\":\"2801020304050607\",\"t\":24.50,\"role\":\"reactor\""));
+  TEST_ASSERT_TRUE(contains(buf, "\"t\":null,\"role\":null"));
+}
+
+void test_status_json_calibrating_and_sim() {
+  StatusView v{};
+  v.state = State::Calibrating;
+  v.calPump = 1;
+  v.calDuty = 0.6f;
+  v.calRemainingMs = 42000;
+  v.simulation = true;
+  v.simFaults = static_cast<uint8_t>(SimFault::RailLost);
+  v.simBuffer = NAN;
+  char buf[2048];
+  TEST_ASSERT_TRUE(panel_json::status(buf, sizeof buf, v) > 0);
+  TEST_ASSERT_TRUE(contains(buf, "\"cal\":{\"pump\":\"B\",\"duty\":0.600,\"remainingS\":42.0}"));
+  TEST_ASSERT_TRUE(contains(buf, "\"railLost\":true"));
+  TEST_ASSERT_TRUE(contains(buf, "\"buffer\":null"));
+}
+
+// ── Sonda de pH simulada y fallas ───────────────────────────
+void test_sim_ph_goes_through_calibration_and_buffer() {
+  SimRig r;
+  r.run(1.0f);
+  CalibratedPhProbe& ph = r.sim.ph();
+  TEST_ASSERT_TRUE(ph.healthy());
+  TEST_ASSERT_FLOAT_WITHIN(0.05f, r.sim.truePh(), ph.ph());
+
+  r.sim.setProbeBuffer(4.0f);
+  r.run(0.1f);
+  TEST_ASSERT_FLOAT_WITHIN(0.05f, 4.0f, ph.ph());
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 2.5f + 0.18f * 3.0f, ph.volts());
+
+  PhCalibration none;  // sin calibrar: sin pH
+  ph.setCalibration(none);
+  TEST_ASSERT_FALSE(ph.healthy());
+  ph.setCalibration(SimulatedReactor::idealCalibration());
+
+  r.sim.setProbeBuffer(NAN);
+  r.sim.setFault(SimFault::PhDead, true);
+  TEST_ASSERT_FALSE(ph.healthy());
+  TEST_ASSERT_TRUE(std::isnan(ph.volts()));
+}
+
+void test_sim_fault_inputs() {
+  SimRig r;
+  TEST_ASSERT_FALSE(r.sim.highLevel().active());
+  TEST_ASSERT_TRUE(r.sim.railPresent().active());
+  r.sim.setFault(SimFault::HighLevel, true);
+  r.sim.setFault(SimFault::RailLost, true);
+  TEST_ASSERT_TRUE(r.sim.highLevel().active());
+  TEST_ASSERT_FALSE(r.sim.railPresent().active());
+  r.sim.setFault(SimFault::HighLevel, false);
+  TEST_ASSERT_FALSE(r.sim.highLevel().active());
+  TEST_ASSERT_EQUAL_HEX8(static_cast<uint8_t>(SimFault::RailLost), r.sim.faults());
+}
+
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_address_roundtrip_and_names);
+  RUN_TEST(test_calibration_json);
+  RUN_TEST(test_status_json_calibrating_and_sim);
+  RUN_TEST(test_sim_ph_goes_through_calibration_and_buffer);
+  RUN_TEST(test_sim_fault_inputs);
   RUN_TEST(test_debouncer_ignores_bounces);
   RUN_TEST(test_json_writer_basic_nan_and_escape);
   RUN_TEST(test_json_writer_overflow_reports_not_ok);

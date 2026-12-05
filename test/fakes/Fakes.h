@@ -36,6 +36,13 @@ public:
   float flowLpm() const override { return flow_; }
   float dispensedLiters() const override { return liters_; }
   void resetTotal() override { liters_ = 0.0f; }
+  void setRawDuty(float duty) override {
+    rawDuty = duty;
+    flow_ = duty * maxLpm;
+  }
+  float maxFlowLpm() const override { return maxLpm; }
+  float rawDuty = 0.0f;
+  float maxLpm = 1.0f;
   // Simula el paso del tiempo con el caudal actual.
   void advance(float minutes) { liters_ += flow_ * minutes; }
   float liters_ = 0.0f;

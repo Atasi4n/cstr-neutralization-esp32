@@ -7,7 +7,19 @@
 
 namespace {
 
+struct FakeConfig : ConfigHandler {
+  bool applyConfig(const Command& c) override {
+    ++calls;
+    last = c.type;
+    return result;
+  }
+  int calls = 0;
+  CommandType last = CommandType::Start;
+  bool result = true;
+};
+
 struct Rig {
+  FakeConfig config;
   FakeQueue queue;
   FakeFlow pumpA, pumpB, air;
   FakePower stirrer;
@@ -18,7 +30,7 @@ struct Rig {
   SafetyMonitor safety{highLevel, rail, ph, &co2, pumpA, pumpB, SafetyConfig{10000, 0.9f}};
   ReactorController ctl{queue, safety,
                         ReactorController::Actuators{pumpA, pumpB, stirrer, &air},
-                        ControllerConfig{2.5f, 0.6f, 120000}};
+                        ControllerConfig{2.5f, 0.6f, 120000}, &config};
   uint32_t now = 1000;
 
   Rig() {
@@ -214,8 +226,146 @@ void test_start_ignored_when_stopped_requires_reset() {
   TEST_ASSERT_EQUAL_UINT32(2, rig->ctl.runId());
 }
 
+// ── Calibración y configuración ─────────────────────────────
+static Command calRun(uint8_t pump, float duty, float seconds) {
+  CalArgs a;
+  a.target = pump;
+  a.duty = duty;
+  a.seconds = seconds;
+  return Command::withCal(CommandType::CalibratePump, a);
+}
+
+void test_calibrate_pump_runs_raw_duty_then_returns_to_idle() {
+  rig->queue.push(calRun(1, 0.7f, 60));
+  rig->tick();
+  TEST_ASSERT_EQUAL(State::Calibrating, rig->ctl.state());
+  TEST_ASSERT_EQUAL_FLOAT(0.7f, rig->pumpB.rawDuty);
+  TEST_ASSERT_TRUE(rig->pumpB.flowLpm() > 0.0f);
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, rig->pumpA.flowLpm());
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, rig->stirrer.power());
+  TEST_ASSERT_FALSE(rig->ctl.loggingActive(rig->now));
+  for (int i = 0; i < 59; ++i) rig->tick(1000);
+  TEST_ASSERT_EQUAL(State::Calibrating, rig->ctl.state());
+  TEST_ASSERT_UINT32_WITHIN(20, 1000, rig->ctl.calibrationRemainingMs(rig->now));
+  rig->tick(1000);
+  TEST_ASSERT_EQUAL(State::Idle, rig->ctl.state());
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, rig->pumpB.flowLpm());
+  TEST_ASSERT_EQUAL_UINT32(0, rig->ctl.runId());  // calibrar no es una corrida
+}
+
+void test_calibration_can_be_aborted() {
+  rig->queue.push(calRun(0, 0.5f, 60));
+  rig->tick();
+  rig->send(CommandType::PauseStop);
+  TEST_ASSERT_EQUAL(State::Idle, rig->ctl.state());
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, rig->pumpA.flowLpm());
+}
+
+void test_calibration_allowed_without_ph_but_not_without_rail() {
+  rig->ph.ok = false;
+  for (int i = 0; i < 12; ++i) rig->tick(1000);  // PhStale activa
+  TEST_ASSERT_TRUE(rig->ctl.activeFaults().has(Fault::PhStale));
+  rig->queue.push(calRun(0, 0.5f, 10));
+  rig->tick();
+  TEST_ASSERT_EQUAL(State::Calibrating, rig->ctl.state());
+  rig->send(CommandType::PauseStop);
+
+  rig->rail.value = false;
+  rig->queue.push(calRun(0, 0.5f, 10));
+  rig->tick();
+  TEST_ASSERT_EQUAL(State::Idle, rig->ctl.state());
+  TEST_ASSERT_EQUAL(Reject::FaultActive, rig->ctl.lastReject());
+}
+
+void test_high_level_while_calibrating_faults() {
+  rig->queue.push(calRun(0, 0.5f, 60));
+  rig->tick();
+  rig->highLevel.value = true;
+  rig->tick();
+  TEST_ASSERT_EQUAL(State::Fault, rig->ctl.state());
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, rig->pumpA.flowLpm());
+}
+
+void test_calibrate_rejects_invalid_args() {
+  rig->queue.push(calRun(5, 0.5f, 60));  // bomba inexistente
+  rig->tick();
+  TEST_ASSERT_EQUAL(Reject::InvalidArgs, rig->ctl.lastReject());
+  rig->queue.push(calRun(0, 1.5f, 60));  // duty > 100 %
+  rig->tick();
+  TEST_ASSERT_EQUAL(Reject::InvalidArgs, rig->ctl.lastReject());
+  rig->queue.push(calRun(0, 0.5f, 0));   // sin duración
+  rig->tick();
+  TEST_ASSERT_EQUAL(Reject::InvalidArgs, rig->ctl.lastReject());
+  TEST_ASSERT_EQUAL(State::Idle, rig->ctl.state());
+}
+
+void test_config_commands_only_in_idle() {
+  rig->queue.push(Command::of(CommandType::PhCalSave));
+  rig->tick();
+  TEST_ASSERT_EQUAL(1, rig->config.calls);
+  TEST_ASSERT_EQUAL(Reject::None, rig->ctl.lastReject());
+
+  rig->config.result = false;
+  rig->queue.push(Command::of(CommandType::PhCalSave));
+  rig->tick();
+  TEST_ASSERT_EQUAL(Reject::ConfigFailed, rig->ctl.lastReject());
+
+  rig->send(CommandType::Start);
+  rig->queue.push(Command::of(CommandType::PhCalClear));
+  rig->tick();
+  TEST_ASSERT_EQUAL(2, rig->config.calls);  // no se reenvió
+  TEST_ASSERT_EQUAL(Reject::WrongState, rig->ctl.lastReject());
+}
+
+void test_recipe_above_pump_max_rejected() {
+  rig->pumpA.maxLpm = 0.2f;  // la receta del Rig pide 0.25 L/min
+  rig->send(CommandType::Start);
+  TEST_ASSERT_EQUAL(State::Idle, rig->ctl.state());
+  TEST_ASSERT_EQUAL(RecipeError::FlowAboveMax, rig->ctl.lastRecipeError());
+
+  Recipe r = rig->ctl.recipe();
+  r.pumpFlowLpm = 0.15f;
+  r.sweepAirLpm = 3.0f;  // aire máximo 1.0
+  rig->queue.push(Command::setRecipe(r));
+  rig->tick();
+  TEST_ASSERT_EQUAL(RecipeError::AirAboveMax, rig->ctl.lastRecipeError());
+  r.sweepAirLpm = 0.5f;
+  rig->queue.push(Command::setRecipe(r));
+  rig->tick();
+  TEST_ASSERT_EQUAL(Reject::None, rig->ctl.lastReject());
+  rig->send(CommandType::Start);
+  TEST_ASSERT_EQUAL(State::Running, rig->ctl.state());
+}
+
+void test_co2_stale_faults_while_running() {
+  rig->send(CommandType::Start);
+  rig->co2.ok = false;
+  for (int i = 0; i < 11; ++i) rig->tick(1000);
+  TEST_ASSERT_EQUAL(State::Fault, rig->ctl.state());
+  TEST_ASSERT_TRUE(rig->ctl.latchedFaults().has(Fault::Co2Stale));
+}
+
+void test_logging_continues_tail_after_fault() {
+  rig->send(CommandType::Start);
+  rig->highLevel.value = true;
+  rig->tick();
+  TEST_ASSERT_EQUAL(State::Fault, rig->ctl.state());
+  TEST_ASSERT_TRUE(rig->ctl.loggingActive(rig->now));
+  for (int i = 0; i < 121; ++i) rig->tick(1000);
+  TEST_ASSERT_FALSE(rig->ctl.loggingActive(rig->now));
+}
+
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_calibrate_pump_runs_raw_duty_then_returns_to_idle);
+  RUN_TEST(test_calibration_can_be_aborted);
+  RUN_TEST(test_calibration_allowed_without_ph_but_not_without_rail);
+  RUN_TEST(test_high_level_while_calibrating_faults);
+  RUN_TEST(test_calibrate_rejects_invalid_args);
+  RUN_TEST(test_config_commands_only_in_idle);
+  RUN_TEST(test_recipe_above_pump_max_rejected);
+  RUN_TEST(test_co2_stale_faults_while_running);
+  RUN_TEST(test_logging_continues_tail_after_fault);
   RUN_TEST(test_boots_idle_with_everything_off);
   RUN_TEST(test_start_turns_on_pumps_stirrer_and_air);
   RUN_TEST(test_pause_then_second_press_stops);
