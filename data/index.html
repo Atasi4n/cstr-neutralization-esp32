@@ -136,12 +136,12 @@
       <div class="value"><span id="tVal">—</span><span class="unit">°C</span></div>
       <div class="sub" id="dtVal">ΔT vs alimentación: —</div>
     </div>
-    <div class="metric">
+    <div class="metric co2Only hidden">
       <div class="label">CO₂ liberado</div>
       <div class="value"><span id="co2RateVal">—</span><span class="unit">mL/min</span></div>
       <div class="sub" id="co2PctVal">— % en el gas</div>
     </div>
-    <div class="metric">
+    <div class="metric co2Only hidden">
       <div class="label">CO₂ acumulado</div>
       <div class="value"><span id="co2CumVal">—</span><span class="unit">mL</span></div>
       <div class="sub" id="co2EffVal">eficiencia: —</div>
@@ -154,11 +154,11 @@
   </section>
 
   <section class="card">
-    <h2>pH y CO₂ vs tiempo</h2>
+    <h2>pH<span class="co2Only hidden"> y CO₂</span> vs tiempo</h2>
     <div class="chart-wrap"><canvas id="chart"></canvas></div>
     <div class="row">
       <a id="csvLink" href="/api/run.csv" download="corrida.csv">Descargar CSV de la corrida actual</a>
-      <span class="msg">El CO₂ va atrasado respecto al pH (espacio de cabeza + respuesta del sensor).</span>
+      <span class="msg co2Only hidden">El CO₂ va atrasado respecto al pH (espacio de cabeza + respuesta del sensor).</span>
     </div>
   </section>
 
@@ -175,7 +175,7 @@
         <input name="bicarbonateM" type="number" step="0.001" min="0" required></label>
       <label>Capacidad del botellón (L)
         <input name="bottleCapacityL" type="number" step="0.5" min="1" required></label>
-      <label>Aire de barrido (L/min, 0 = sin barrido)
+      <label class="co2Only hidden">Aire de barrido (L/min, 0 = sin barrido)
         <input name="sweepAirLpm" type="number" step="0.05" min="0" required></label>
     </form>
     <div id="plan" class="plan"></div>
@@ -212,7 +212,7 @@
       <div class="inline">
         <label>Bomba
           <select id="calPump"><option value="A">A (ácido)</option><option value="B">B (bicarbonato)</option>
-            <option value="air">Aire de barrido</option></select></label>
+            <option value="air" class="co2Only" hidden disabled>Aire de barrido</option></select></label>
         <label>Duty (%)<input id="calDuty" type="number" min="1" max="100" step="1" value="60"></label>
         <label>Duración (s)<input id="calSeconds" type="number" min="5" max="600" step="5" value="60"></label>
         <button id="btnCalRun" type="button">Correr bomba</button>

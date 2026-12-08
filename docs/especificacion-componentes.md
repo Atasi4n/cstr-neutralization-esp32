@@ -12,7 +12,7 @@ Resumen:
 | 2 | Módulo de relés Bestep 5 V | Elegido, faltan datos | **Sí**: driver todo/nada y nivel de disparo |
 | 3 | Sensor de pH analógico BNC | Elegido, faltan datos | No con ADS1115 + divisor; **sí** si se usa el ADC interno |
 | 4 | ADS1115 | A comprar | No (ya soportado) |
-| 5 | Sensor de CO₂ | Pendiente | **Sí**: driver UART del modelo |
+| 5 | Sensor de CO₂ | Pendiente; medición desactivada (`REACTOR_CO2=0`) | **Sí**: driver UART del modelo |
 | 6 | Medición de flujo de gas / bomba de aire | Pendiente | **Sí**: elegir la arquitectura de CO₂ |
 | 7 | Bombas A y B | Pendiente | No (se calibran), pero fijan el caudal |
 | 8 | Agitador | Pendiente | No |

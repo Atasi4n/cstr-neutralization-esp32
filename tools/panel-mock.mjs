@@ -13,10 +13,11 @@ const PORT = Number(process.argv[2] || 8080);
 const DATA = join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
 const V = 2.5;
 const SPEEDUP = 10; // el tiempo del modelo corre 10x para ver cambios rápido
+const CO2 = false;  // como el firmware con REACTOR_CO2=0: sin CO₂ ni bomba de aire
 
 // ── Estado simulado ──────────────────────────────────────────
 let recipe = { pumpFlowLpm: 0.25, durationS: 1800, citricM: 0.05, bicarbonateM: 0.15,
-               bottleCapacityL: 19, sweepAirLpm: 1 };
+               bottleCapacityL: 19, sweepAirLpm: CO2 ? 1 : 0 };
 let state = 'idle', runId = 0, runNumber = 0, pumpedMs = 0, reject = 'ok', recipeError = 'ok', endedAt = 0;
 let a = 0, b = 0, co2Rate = 0, co2Cum = 0, x = 0;
 const history = [];
@@ -39,7 +40,7 @@ const probes = [
 let calRun = null; // {pump, duty, endsAt}
 
 const maxLpm = (p) => (p.a * 1 + p.b);
-const limits = () => ({ maxPumpLpm: Math.min(maxLpm(pumps.A), maxLpm(pumps.B)), maxAirLpm: maxLpm(pumps.air) });
+const limits = () => ({ maxPumpLpm: Math.min(maxLpm(pumps.A), maxLpm(pumps.B)), maxAirLpm: CO2 ? maxLpm(pumps.air) : 0 });
 
 function plan(r) {
   const vm = 0.082057 * (28 + 273.15);
@@ -170,7 +171,8 @@ const logging = () => state === 'running' || state === 'paused' ||
 function status() {
   const t = (Date.now() - boot) / 1000, q1 = state === 'running' ? recipe.pumpFlowLpm : 0;
   const volts = probeVolts();
-  const s = { t, ph: voltsToPh(volts), tR: 25 - (q1 > 0 ? 0.2 : 0) + (Math.random() - 0.5) * 0.04, tA: 25, tB: 25, co2Pct: x * 100, co2Rate, co2Cum, qA: q1, qB: q1 };
+  const s = { t, ph: voltsToPh(volts), tR: 25 - (q1 > 0 ? 0.2 : 0) + (Math.random() - 0.5) * 0.04, tA: 25, tB: 25,
+              co2Pct: CO2 ? x * 100 : null, co2Rate: CO2 ? co2Rate : null, co2Cum: CO2 ? co2Cum : null, qA: q1, qB: q1 };
   if (state === 'calibrating') {  // caudal estimado de la bomba que se calibra
     const est = (id) => (calRun.pump === id ? Math.max(0, pumps[id].a * calRun.duty + pumps[id].b) : 0);
     s.qA = est('A');
@@ -184,7 +186,7 @@ function status() {
   if (history.length > 600) history.shift();
   const st = { type: 'status', runId, runNumber, state, pumpedS: pumpedMs / 1000,
            remainingS: Math.max(0, recipe.durationS - pumpedMs / 1000), logging: logging(),
-           faults: faults(), latched, reject, recipeError, sim: true, co2: true, temp: true,
+           faults: faults(), latched, reject, recipeError, sim: true, co2: CO2, temp: true,
            pumpsCal: pumps.A.saved && pumps.B.saved, phCal: phCal.valid, phVolts: volts, railV: null,
            ...limits(), simCtl: { ...sim }, s };
   if (state === 'calibrating')
@@ -194,7 +196,7 @@ function status() {
 function calMsg() {
   return {
     type: 'cal',
-    pumps: Object.entries(pumps).map(([id, p]) => ({ id, saved: p.saved, a: p.a, b: p.b, minDuty: p.minDuty,
+    pumps: Object.entries(pumps).filter(([id]) => CO2 || id !== 'air').map(([id, p]) => ({ id, saved: p.saved, a: p.a, b: p.b, minDuty: p.minDuty,
       maxLpm: maxLpm(p), points: p.points })),
     ph: { valid: phCal.valid, saved: phCal.saved, slope: phCal.slope, offset: phCal.offset, tcal: phCal.tcal,
           points: phCal.points },

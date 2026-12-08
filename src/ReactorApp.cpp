@@ -24,7 +24,8 @@ ReactorApp::ReactorApp()
     : safety_(highLevel_, rail_, ph_, co2Sensor_, pumpA_, pumpB_,
               SafetyConfig{kSensorStaleMs, kEffluentFaultFraction}),
       controller_(queue_, safety_,
-                  ReactorController::Actuators{pumpA_, pumpB_, stirrer_, &airPump_},
+                  ReactorController::Actuators{pumpA_, pumpB_, stirrer_,
+                                                  features::kCo2 ? &airPump_ : nullptr},
                   ControllerConfig{kReactorVolumeL, kStirrerPower, kStoppedTailMs}, this) {}
 
 void ReactorApp::begin() {
@@ -309,7 +310,7 @@ void ReactorApp::broadcastCalibration(int32_t clientId) {
     v.pumps[id] = pumpById(id)->calibration();
     v.pumpSaved[id] = pumpSaved_[id];
   }
-  v.airPresent = true;
+  v.airPresent = features::kCo2;  // la bomba de aire solo existe para el barrido de CO2
   v.ph = ph_.calibration();
   v.phSaved = phSaved_;
 

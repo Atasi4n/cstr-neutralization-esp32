@@ -166,7 +166,9 @@ un **divisor**:
   bombas, conviene un aislador (módulo de pH aislado o aislador analógico/I2C).
 - El pin **To** (temperatura del módulo) no se usa.
 
-### 4.5 Sensor de CO₂ (UART2) — modelo pendiente
+### 4.5 Sensor de CO₂ (UART2) — modelo pendiente, medición desactivada
+
+Mientras `REACTOR_CO2=0`, el firmware no usa GPIO16/17 ni la bomba de aire (GPIO32 queda siempre apagado).
 
 ```
  Sensor NDIR             ESP32

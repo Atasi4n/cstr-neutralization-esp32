@@ -18,6 +18,7 @@ let serverPlan = null;     // plan de la receta vigente (para la eficiencia)
 let formDirty = false;
 let previewValid = true;
 let tempEnabled = false;   // el firmware mide temperatura (status.temp)
+let co2Enabled = null;     // el firmware mide CO₂ (status.co2); null = aún sin status
 let cmdSentAt = 0;
 let currentRunId = null;
 let t0 = null;             // t (s desde arranque del ESP32) de la primera muestra de la corrida
@@ -71,7 +72,9 @@ const chart = new Chart($('chart'), {
     normalized: true,
     interaction: { mode: 'nearest', axis: 'x', intersect: false },
     plugins: {
-      legend: { labels: { color: cssVar('--muted'), boxWidth: 14 } },
+      legend: { labels: { color: cssVar('--muted'), boxWidth: 14,
+                          // sin CO₂ la serie va oculta: no mostrarla tachada en la leyenda
+                          filter: (item) => item.datasetIndex !== 1 || co2Enabled === true } },
       tooltip: {
         callbacks: {
           title: (items) => (items.length ? `t = ${fmtDuration(items[0].parsed.x * 60)}` : ''),
@@ -94,6 +97,18 @@ const chart = new Chart($('chart'), {
 function clearChart() {
   chart.data.datasets.forEach((d) => (d.data = []));
   t0 = null;
+  chart.update('none');
+}
+
+// Sin medición de CO₂ (REACTOR_CO2=0) se ocultan métricas, serie del gráfico, aire de barrido y su bomba.
+function setCo2Enabled(on) {
+  co2Enabled = on;
+  for (const el of document.querySelectorAll('.co2Only')) el.classList.toggle('hidden', !on);
+  const air = document.querySelector('#calPump option[value="air"]');
+  air.hidden = air.disabled = !on;
+  if (!on && $('calPump').value === 'air') { $('calPump').value = 'A'; if (lastCal) renderPumpCal(); }
+  chart.data.datasets[1].hidden = !on;
+  chart.options.scales.yCo2.display = on;
   chart.update('none');
 }
 
@@ -184,9 +199,10 @@ function onStatus(st) {
   const warns = [];
   if (!st.pumpsCal) warns.push('bombas sin calibrar (caudal estimado)');
   if (!st.phCal) warns.push('pH sin calibrar');
-  if (!st.co2) warns.push('sin sensor de CO₂');
   $('warnBanner').textContent = 'Aviso: ' + warns.join(' · ');
   $('warnBanner').classList.toggle('hidden', warns.length === 0);
+
+  if ((st.co2 === true) !== co2Enabled) setCo2Enabled(st.co2 === true);
 
   // Botones
   const connected = ws && ws.readyState === WebSocket.OPEN;
@@ -524,7 +540,8 @@ function updateCalibrationStatus(st, connected) {
 
   $('phVoltsTxt').textContent = fmt(st.phVolts, 4);
   $('phTempTxt').textContent = fmt(st.s.tR, 1);
-  $('maxFlowTxt').textContent = `máx. bomba ${fmt(st.maxPumpLpm, 2)} L/min, aire ${fmt(st.maxAirLpm, 2)} L/min`;
+  $('maxFlowTxt').textContent = `máx. bomba ${fmt(st.maxPumpLpm, 2)} L/min` +
+    (co2Enabled ? `, aire ${fmt(st.maxAirLpm, 2)} L/min` : '');
 
   // Simulación
   for (const el of document.querySelectorAll('.simOnly')) el.classList.toggle('hidden', !st.sim);

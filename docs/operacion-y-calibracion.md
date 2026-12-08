@@ -13,10 +13,10 @@ Uso del panel, calibraciones y procedimiento de una corrida. Para conectarte al 
 | Sección | Qué muestra o hace |
 |---|---|
 | Encabezado | Estado (En espera, En marcha, En pausa, Detenido, FALLA, Calibrando bomba), conexión, insignia SIMULACIÓN |
-| Avisos | Banda roja: fallas activas, o motivo de inicio bloqueado. Banda amarilla: bombas o pH sin calibrar, sin sensor de CO₂ |
+| Avisos | Banda roja: fallas activas, o motivo de inicio bloqueado. Banda amarilla: bombas o pH sin calibrar |
 | Control | Inicio, Pausa, Reset; tiempo bombeado y restante |
-| Métricas | pH con el color esperado de la col morada, CO₂ liberado (mL/min y % en el gas), CO₂ acumulado y eficiencia, caudales A/B |
-| Gráfico | pH y CO₂ en función del tiempo de la corrida actual; enlace al CSV |
+| Métricas | pH con el color esperado de la col morada, temperatura y ΔT, CO₂ liberado y acumulado (solo con `REACTOR_CO2=1`), caudales A/B |
+| Gráfico | pH (y CO₂, si está activado) en función del tiempo de la corrida actual; enlace al CSV |
 | Receta | Parámetros, vista previa de consumos y CO₂ teórico, Aplicar / Descartar |
 | Corridas guardadas | Últimas 10 corridas en CSV para descargar |
 | Calibración | Bombas y sonda de pH (solo en espera) |
@@ -62,7 +62,7 @@ Ante cualquier falla **se apagan todos los actuadores** y la falla queda registr
 | Ácido cítrico en A (M) | Concentración de la alimentación A |
 | NaHCO₃ en B (M) | Para neutralizar exactamente: 3 × la del cítrico |
 | Capacidad del botellón (L) | El inicio se bloquea si el efluente previsto no cabe (con margen del 90 %) |
-| Aire de barrido (L/min) | Solo en la arquitectura de barrido; 0 = sin barrido |
+| Aire de barrido (L/min) | Solo con CO₂ activado y arquitectura de barrido; 0 = sin barrido. Oculto si el CO₂ está desactivado |
 
 Al cambiar un valor, la vista previa calcula:
 
@@ -158,6 +158,6 @@ Una fila por segundo (`/runs/run_NNNN.csv`):
 | `ph` | — |
 | `t_reactor_c`, `t_feed_a_c`, `t_feed_b_c` | °C (vacías si falta la sonda de ese rol) |
 | `co2_pct` | % en el gas |
-| `co2_ml_min`, `co2_cum_ml` | mL/min, mL |
+| `co2_ml_min`, `co2_cum_ml` | mL/min, mL (las tres columnas de CO₂ quedan vacías con el CO₂ desactivado) |
 | `flow_a_lpm`, `flow_b_lpm` | L/min |
 | `state`, `faults` | código de estado y máscara de fallas (1 nivel alto, 2 pH, 4 CO₂, 8 sin 12 V, 16 botellón) |

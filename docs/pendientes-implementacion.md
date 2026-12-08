@@ -102,8 +102,9 @@ Bloqueado por elegir el modelo y la arquitectura (A barrido / B flujo directo). 
 3. **Arquitectura A:** `SweepEstimator` (ya implementado) + bomba de aire en relé; el flujo de aire sale de
    la receta.
    **Arquitectura B:** driver del sensor de flujo (`GasFlowSensor`) + `DirectFlowEstimator` (ya implementado).
-4. **`ReactorApp`:** asignar `co2Sensor_` y `co2Estimator_` en la rama real (hoy son `nullptr`). Con eso se
-   activan automáticamente la falla `Co2Stale`, el gráfico y la eficiencia en el panel.
+4. **`ReactorApp`:** asignar `co2Sensor_` y `co2Estimator_` en la rama real (hoy son `nullptr`) y compilar
+   con `-DREACTOR_CO2=1` (hoy desactivado). Con eso se activan automáticamente la falla `Co2Stale`, la bomba de
+   aire, el gráfico y la eficiencia en el panel.
 5. Si la arquitectura es B, la bomba de aire y el canal 4 del relé sobran.
 
 ## 5. Pines y divisor de 12 V

@@ -38,6 +38,7 @@ sea agregar una clase nueva y cambiar una línea en `ReactorApp`. No asumir un m
 - pH: **sensor de pH con electrodo BNC, salida analógica 0–5 V aprox., alimentación 5 V** (MTLAB SB26;
   chip y pinout no publicados). La salida supera 3.3 V: requiere ADS1115 o divisor.
 - **Temperatura: activada** (`REACTOR_TEMPERATURE=1`, DS18B20; modelo de sonda por definir).
+- **CO₂: desactivado** (`REACTOR_CO2=0`): sin sensor, estimador ni bomba de aire de barrido.
 
 Candidatos discutidos (solo referencia, nada decidido):
 - pH: sonda de vidrio + módulo analógico **aislado** + ADC externo **ADS1115** (I2C).
@@ -369,6 +370,11 @@ Comandos: `pio run`, `pio run -t upload`, `pio device monitor`, `pio run -t uplo
   compila `TemperatureArray`, `temps_` es `NoTemperatureProbes` (NAN), el pH se compensa a 25 °C fijos, el
   CSV deja vacías las columnas de T y el panel oculta lo marcado `.tempOnly` (status `temp: false`).
   Desactivar: `build_flags = -DREACTOR_TEMPERATURE=0`.
+- **CO₂ opcional** (`REACTOR_CO2`, por defecto **0**): con 0, `co2Sensor_` y `co2Estimator_` son `nullptr` (sin
+  falla `Co2Stale`), el controlador recibe `airPump = nullptr` (`maxAirLpm = 0`: una receta con aire de barrido
+  > 0 se rechaza; la bomba de aire no aparece en la calibración) y el panel oculta lo marcado `.co2Only`
+  (status `co2: false`). La vista previa de la receta sigue mostrando el CO₂ teórico. En `sim`, con 1 se usa
+  el sensor simulado y `SweepEstimator`; en `esp32dev`, con 1 compila con un `#warning` hasta tener el driver.
 
 ### API del panel
 

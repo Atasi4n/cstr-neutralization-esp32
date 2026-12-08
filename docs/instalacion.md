@@ -119,6 +119,7 @@ en `data/index.html` y `data/app.js` sin tener que cargar nada en la placa.
 | Función | Cómo | Por defecto |
 |---|---|---|
 | Temperatura (DS18B20) | Para desactivarla: `build_flags = ... -DREACTOR_TEMPERATURE=0` en `platformio.ini` | Activada |
+| CO₂ (sensor + bomba de aire) | Para activarla: `build_flags = ... -DREACTOR_CO2=1` (en `esp32dev` requiere el driver del sensor) | Desactivada |
 | Simulación | Entorno `sim` | — |
 
 ## 7. Problemas comunes

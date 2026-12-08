@@ -85,9 +85,14 @@ private:
   NoTemperatureProbes noTemps_;
   TemperatureProbes& temps_ = noTemps_;
 #endif
+#if REACTOR_CO2
   GasSensor* co2Sensor_ = &sim_.co2();
   SweepEstimator sweep_{sim_.co2(), airPump_};
   Co2Estimator* co2Estimator_ = &sweep_;
+#else
+  GasSensor* co2Sensor_ = nullptr;  // CO2 desactivado (features::kCo2)
+  Co2Estimator* co2Estimator_ = nullptr;
+#endif
   SimFaultControl* simControl_ = &sim_;
 #else
   Ads1115Adc adc_{};
@@ -103,6 +108,9 @@ private:
   RailMonitor rail_{pins::kRail12vSense, constants::kRailDividerRatio};
   CalibratedPhProbe& ph_ = phSensor_;
   // Sensor de CO2 PENDIENTE de elegir: sin él no hay estimación ni falla Co2Stale.
+#if REACTOR_CO2
+#warning "REACTOR_CO2=1 sin driver del sensor de CO2: no habra medicion (ver docs/pendientes-implementacion.md)"
+#endif
   GasSensor* co2Sensor_ = nullptr;
   Co2Estimator* co2Estimator_ = nullptr;
   SimFaultControl* simControl_ = nullptr;

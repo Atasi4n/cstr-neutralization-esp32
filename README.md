@@ -24,15 +24,15 @@ C₆H₈O₇ + 3 NaHCO₃ → Na₃C₆H₅O₇ + 3 H₂O + 3 CO₂
 
 - **Dos bombas** (A = ácido cítrico + indicador, B = bicarbonato) con el mismo caudal, **agitación** y
   **rebose pasivo** hacia un botellón abierto.
-- Mide el **pH** y el **CO₂ liberado** (sensor NDIR en %; el modelo
-  aún no se eligió).
+- Mide el **pH** y, opcionalmente, el **CO₂ liberado** (sensor NDIR en %; el modelo aún no se eligió).
+  El CO₂ está **desactivado** por ahora (`REACTOR_CO2=0`).
 - **Máquina de estados**: En espera → En marcha ⇄ En pausa → Detenido, más Falla y Calibrando. La duración
   de la corrida cuenta **tiempo de bombeo**, así que las pausas no alteran la relación tiempo/caudal.
 - **Seguridad**: flotador de nivel alto, pérdida de los 12 V de actuadores, sensores sin lectura válida y
   botellón lleno. Ante una falla se apaga todo de inmediato.
 - **Controles** físicos (Inicio y Pausa/Stop) y en la web, que pasan por la **misma** cola de comandos.
 - **Panel web** en modo Access Point, sin internet:
-  - gráfico de pH y CO₂ en función del tiempo;
+  - gráfico de pH (y CO₂, si está activado) en función del tiempo;
   - receta con cálculo previo de consumo de reactivos, efluente y CO₂ teórico, y bloqueo si no cabe en el
     botellón;
   - calibración de las bombas y del pH;
@@ -41,6 +41,8 @@ C₆H₈O₇ + 3 NaHCO₃ → Na₃C₆H₅O₇ + 3 H₂O + 3 CO₂
   solo un ESP32 por USB, incluida la inyección de fallas.
 - **Temperatura**: DS18B20 en el reactor y, opcionalmente, en las alimentaciones (**ΔT**). La pendiente del
   pH se compensa con la temperatura del reactor.
+- **Funciones opcionales** en `src/config/Features.h`: `REACTOR_TEMPERATURE` (activada) y `REACTOR_CO2`
+  (desactivada). Con una función apagada, el panel oculta todo lo relacionado.
 
 ## Hardware
 
@@ -50,7 +52,7 @@ C₆H₈O₇ + 3 NaHCO₃ → Na₃C₆H₅O₇ + 3 H₂O + 3 CO₂
 | Actuadores | Módulo de relés Bestep 5 V | Todo/nada; falta confirmar el nivel de disparo y el número de canales |
 | Sensor de pH | Electrodo BNC + módulo analógico 0–5 V | Necesita el ADS1115 y un divisor resistivo |
 | ADC | ADS1115 (I2C) |  |
-| Sensor de CO₂ | NDIR en % (MH-Z16, SprintIR-W…) | **Pendiente** |
+| Sensor de CO₂ | NDIR en % (MH-Z16, SprintIR-W…) | **Pendiente**; medición desactivada (`REACTOR_CO2=0`) |
 | Bombas | 12 V, peristálticas o de diafragma | El modelo no afecta al código; se calibran desde el panel |
 | Flotador | Normalmente cerrado | Cable roto = falla |
 
