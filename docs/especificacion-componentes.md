@@ -19,7 +19,7 @@ Resumen:
 | 9 | Flotador | Pendiente | No, si es NC |
 | 10 | Alimentación (fuente, buck, fusible, interruptor) | Pendiente | Solo el divisor de 12 V |
 | 11 | Botones | Pendiente | No |
-| — | Temperatura (DS18B20) | **No se usa** en esta instancia | Desactivada (`REACTOR_TEMPERATURE=0`) |
+| 12 | Sondas de temperatura DS18B20 | Activada, modelo pendiente | No (ya soportado, `REACTOR_TEMPERATURE=1`) |
 
 ---
 
@@ -212,3 +212,22 @@ el latón).
 ## 11. Botones
 
 Dos pulsadores NA de panel (16–22 mm). Si tienen LED, sus 12 V **no** deben entrar al ESP32.
+
+## 12. Sondas de temperatura (DS18B20)
+
+Sonda **DS18B20 sumergible**, con vaina de acero inoxidable y cable de 3 hilos (VDD, DQ, GND). Cualquier marca
+sirve: el firmware las detecta en el bus OneWire y el rol se asigna desde el panel. Conexión en
+[interfaz-electronica.md §4.6](interfaz-electronica.md#46-sondas-de-temperatura-ds18b20-gpio4-onewire).
+
+- **1 sonda** (reactor): temperatura actual y compensación del pH.
+- **3 sondas** (reactor, alimentación A y B): además **ΔT**. El efecto térmico esperado es de solo
+  −0.1 a −0.3 °C, del orden de la exactitud del DS18B20 (±0.5 °C): para verlo conviene comparar las sondas
+  entre sí en el mismo baño antes del ensayo.
+- Verifica que el cable y el sello resistan soluciones ácidas y alcalinas diluidas.
+
+| Ficha | Valor |
+|---|---|
+| Modelo y cantidad | |
+| Colores de hilos (VDD / DQ / GND) | |
+| Dirección y rol de cada sonda | |
+| Diferencia entre sondas en el mismo baño (°C) | |

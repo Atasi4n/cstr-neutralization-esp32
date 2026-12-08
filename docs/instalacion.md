@@ -118,7 +118,7 @@ en `data/index.html` y `data/app.js` sin tener que cargar nada en la placa.
 
 | Función | Cómo | Por defecto |
 |---|---|---|
-| Temperatura (DS18B20) | `build_flags = ... -DREACTOR_TEMPERATURE=1` en `platformio.ini` | Desactivada |
+| Temperatura (DS18B20) | Para desactivarla: `build_flags = ... -DREACTOR_TEMPERATURE=0` en `platformio.ini` | Activada |
 | Simulación | Entorno `sim` | — |
 
 ## 7. Problemas comunes

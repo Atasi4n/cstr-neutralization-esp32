@@ -17,8 +17,8 @@ reactor funcionando, ordenado por prioridad. Para cada punto se indica **qué de
 | 8 | Ajustar `SimulatedReactor` con datos reales | Una corrida real | ⚪ |
 | 9 | Pantalla física local | Decisión 7 | ⚪ Opcional |
 
-Las decisiones numeradas son las de [CLAUDE.md §11](../CLAUDE.md). La **decisión 5 (ΔT)** quedó resuelta:
-en esta instancia no se mide temperatura.
+Las decisiones numeradas son las de [CLAUDE.md §11](../CLAUDE.md). La temperatura está **activada**: falta elegir las sondas y
+probarlas (ver §7).
 
 ---
 
@@ -127,6 +127,8 @@ En el orden de [interfaz-electronica.md §7](interfaz-electronica.md#7-verificac
 - [ ] Arranque y reset sin pulsos en los relés.
 - [ ] ADS1115 detectado; voltaje de pH coherente en los buffers 4/7/10; ruido con las bombas encendidas
       (< 0.05 pH).
+- [ ] DS18B20: el log informa las sondas detectadas; asignar roles en el panel y comprobar T y ΔT con un
+      termómetro de referencia.
 - [ ] Flotador: nivel alto y cable cortado → Falla.
 - [ ] Interruptor general → "sin 12 V" y bloqueo del inicio; durante una corrida → Falla.
 - [ ] Botones físicos: Inicio; Pausa la 1ª vez, Stop la 2ª.

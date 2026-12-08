@@ -37,7 +37,7 @@ sea agregar una clase nueva y cambiar una línea en `ReactorApp`. No asumir un m
   el caudal lo fija la bomba). Falta el driver `Relay*` y confirmar nivel de disparo y nº de canales.
 - pH: **sensor de pH con electrodo BNC, salida analógica 0–5 V aprox., alimentación 5 V** (MTLAB SB26;
   chip y pinout no publicados). La salida supera 3.3 V: requiere ADS1115 o divisor.
-- **Temperatura: no se mide en esta instancia** (`REACTOR_TEMPERATURE=0`).
+- **Temperatura: activada** (`REACTOR_TEMPERATURE=1`, DS18B20; modelo de sonda por definir).
 
 Candidatos discutidos (solo referencia, nada decidido):
 - pH: sonda de vidrio + módulo analógico **aislado** + ADC externo **ADS1115** (I2C).
@@ -365,10 +365,10 @@ Comandos: `pio run`, `pio run -t upload`, `pio device monitor`, `pio run -t uplo
 - **Simulación**: la sonda de pH simulada entrega voltaje y pasa por `PhCalibration` como la real;
   se puede "sumergir" en un buffer y provocar fallas (`/api/sim/*`).
 - **NVS**: namespaces `pump`, `ph`, `recipe`, `temp` (direcciones de sondas por rol), `run`.
-- **Temperatura opcional** (`src/config/Features.h`, `REACTOR_TEMPERATURE`, por defecto **0**): sin ella no se
+- **Temperatura opcional** (`src/config/Features.h`, `REACTOR_TEMPERATURE`, por defecto **1**): con 0 no se
   compila `TemperatureArray`, `temps_` es `NoTemperatureProbes` (NAN), el pH se compensa a 25 °C fijos, el
   CSV deja vacías las columnas de T y el panel oculta lo marcado `.tempOnly` (status `temp: false`).
-  Reactivar: `build_flags = -DREACTOR_TEMPERATURE=1`.
+  Desactivar: `build_flags = -DREACTOR_TEMPERATURE=0`.
 
 ### API del panel
 

@@ -39,8 +39,8 @@ C₆H₈O₇ + 3 NaHCO₃ → Na₃C₆H₅O₇ + 3 H₂O + 3 CO₂
   - descarga en CSV de las últimas 10 corridas.
 - **Modo simulación** (`env:sim`): un modelo CSTR reemplaza a los sensores para usar el panel completo con
   solo un ESP32 por USB, incluida la inyección de fallas.
-- **Temperatura**: implementada pero **desactivada** en esta instancia (`REACTOR_TEMPERATURE=0`). El pH se
-  compensa a 25 °C.
+- **Temperatura**: DS18B20 en el reactor y, opcionalmente, en las alimentaciones (**ΔT**). La pendiente del
+  pH se compensa con la temperatura del reactor.
 
 ## Hardware
 

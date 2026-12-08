@@ -83,7 +83,7 @@ Los pines están definidos en [`src/config/Pins.h`](../src/config/Pins.h). Todos
 | 16 | UART2 RX | Entrada | TX del sensor de CO₂ | Solo con módulo **WROOM** (en WROVER lo usa la PSRAM) |
 | 17 | UART2 TX | Salida | RX del sensor de CO₂ | Ídem |
 | 36 (VP) | Detección de 12 V | Entrada analógica (ADC1) | Punto medio del divisor 100k/22k | Solo entrada; no tiene pull-up |
-| 4 | OneWire DS18B20 | — | **Sin uso** (temperatura desactivada) | Libre |
+| 4 | OneWire DS18B20 | Bidireccional | DQ de las sondas + 4.7 kΩ a 3.3 V | Hasta 3 sondas en el mismo bus (ver 4.6) |
 
 Pines que **no** se usan para salidas: 0, 2, 5, 12 y 15 (strapping), y 6–11 (flash). 34–39 son solo entradas.
 
@@ -181,6 +181,28 @@ un **divisor**:
   **[confirmar en la hoja de datos]**.
 - Las líneas de gas, la trampa de condensado y el secante se describen en [CLAUDE.md §4](../CLAUDE.md).
 
+### 4.6 Sondas de temperatura DS18B20 (GPIO4, OneWire)
+
+```
+ 3.3 V ──┬──────────────┬──────────────┬──────────── VDD (rojo) de cada sonda
+         │              │              │
+       R 4.7 kΩ         │              │
+         │              │              │
+ GPIO4 ──┴── DQ (amarillo) sonda 1 ── DQ sonda 2 ── DQ sonda 3   (mismo bus)
+ GND ─────── GND (negro) de todas las sondas
+```
+
+- Un solo bus con **hasta 3 sondas**: reactor, alimentación A y alimentación B. Con una sola sonda (la del
+  reactor) se mide T; con las de alimentación, el panel también muestra **ΔT**.
+- **Resistencia pull-up de 4.7 kΩ** entre DQ y 3.3 V, una sola para todo el bus. Con cables de más de ~5 m,
+  baja a 2.2 kΩ.
+- Alimentación normal (3 hilos, **no** modo parásito) a 3.3 V.
+- Sondas **sumergibles de acero inoxidable**. El cable no debe quedar sumergido en la solución alcalina por
+  tiempo prolongado.
+- El rol de cada sonda se asigna por dirección desde el panel (*Calibración → Sondas de temperatura*) y se
+  guarda en NVS. Sin asignación, los roles siguen el orden de detección.
+- Los colores de los hilos varían según el fabricante: **[confirmar con la hoja de la sonda]**.
+
 ---
 
 ## 5. Módulo de relés
@@ -275,13 +297,14 @@ módulo. Con esto el disparo no depende de los 3.3 V.
 | 1 | Agitador de 12 V (preferible magnético) | ⏳ Pendiente |
 | 0–1 | Bomba de aire de 12 V (solo arquitectura de barrido) | ⏳ Pendiente |
 | 1 | Flotador de nivel normalmente cerrado | ⏳ Pendiente |
+| 1–3 | Sondas DS18B20 sumergibles (reactor; alimentaciones A y B para ΔT) | ⏳ Pendiente |
 | 2 | Pulsadores NA de panel (verde Inicio, rojo Pausa/Stop) | ⏳ |
 | 1 | Fuente de 12 V DC (ver §2) | ⏳ |
 | 1 | Buck 12→5 V, ≥ 2 A | ⏳ |
 | 1 | Interruptor general de panel, ≥ 10 A DC | ⏳ |
 | 1 | Portafusible + fusible de acción lenta | ⏳ |
 | 3–4 | Diodos 1N5819 o 1N4007 (flyback) | ⏳ |
-| — | Resistencias: 100 kΩ, 22 kΩ ×2, 33 kΩ, 10 kΩ ×5–6 | ⏳ |
+| — | Resistencias: 100 kΩ, 22 kΩ ×2, 33 kΩ, 10 kΩ ×5–6, 4.7 kΩ (OneWire) | ⏳ |
 | — | Capacitores cerámicos de 100 nF ×4–6 | ⏳ |
 | — | Borneras, cable AWG 18–20 (12 V) y AWG 24–26 (señales), caja, prensaestopas | ⏳ |
 | 3 | Soluciones buffer pH 4.00 / 7.00 / 10.00 | ⏳ Para calibrar |

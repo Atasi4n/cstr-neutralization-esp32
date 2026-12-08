@@ -107,8 +107,15 @@ Hacen falta buffers de pH 4.00, 7.00 y 10.00, agua destilada y papel absorbente.
    buffer, se reemplaza su punto.
 4. Pulsa **Guardar calibración**. El panel muestra la pendiente en mV/pH (ideal ≈ −59 mV/pH en la sonda;
    con el módulo amplificador y el divisor será otro valor, pero siempre negativo y estable).
-5. Sin temperatura, la calibración queda **referida a 25 °C**. Calibra con los buffers a temperatura
-   ambiente, cerca de la del ensayo.
+5. La calibración guarda la temperatura media de los buffers (sonda del reactor sumergida junto a la de pH)
+   y luego compensa la pendiente con la temperatura del reactor. Sin sonda del reactor se usan 25 °C.
+
+### 6.1 Sondas de temperatura
+
+En **Calibración → Sondas de temperatura** aparece cada DS18B20 detectada con su dirección y su lectura.
+Para saber cuál es cuál, calienta una con la mano y mira qué lectura sube. Elige su rol (reactor,
+alimentación A o B): se aplica al instante y se guarda en NVS. La métrica **Temperatura reactor** muestra
+T y, si hay sondas de alimentación, **ΔT** respecto a su promedio.
 
 Recalibra **antes de cada día de ensayos**. Si la pendiente cambia mucho de una vez a otra, la sonda está
 envejecida o sucia.
@@ -149,7 +156,7 @@ Una fila por segundo (`/runs/run_NNNN.csv`):
 | `t_s` | s desde el arranque del ESP32 |
 | `pumped_s` | s de bombeo |
 | `ph` | — |
-| `t_reactor_c`, `t_feed_a_c`, `t_feed_b_c` | °C (**vacías**: temperatura desactivada) |
+| `t_reactor_c`, `t_feed_a_c`, `t_feed_b_c` | °C (vacías si falta la sonda de ese rol) |
 | `co2_pct` | % en el gas |
 | `co2_ml_min`, `co2_cum_ml` | mL/min, mL |
 | `flow_a_lpm`, `flow_b_lpm` | L/min |
