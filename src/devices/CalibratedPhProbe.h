@@ -8,4 +8,5 @@ public:
   virtual float volts() const = 0;  // salida filtrada del módulo (NAN sin lectura)
   virtual void setCalibration(const PhCalibration& cal) = 0;
   virtual const PhCalibration& calibration() const = 0;
+  bool calibrated() const override { return calibration().valid(); }
 };

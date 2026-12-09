@@ -1,38 +1,35 @@
 #pragma once
-// Sonda de pH: ADS1115 -> mediana (picos por burbujas) -> PhCalibration -> compensación de
-// temperatura con la sonda del reactor (25 °C si no hay lectura).
+// Sonda de pH (módulo PH-4502C) leída por el ADC interno en GPIO34 a través de un divisor:
+//   promedio de N lecturas -> × factor del divisor (voltaje del módulo) -> mediana (picos por
+//   burbujas) -> PhCalibration -> compensación de temperatura con el DHT11 (25 °C sin lectura).
+// El ADC interno es menos preciso que un ADS1115 (~±0.1–0.2 pH); el capacitor de 100 nF de GPIO34
+// a GND (en PARALELO) filtra el ruido rápido.
 #include <cmath>
 
 #include "devices/CalibratedPhProbe.h"
-#include "hal/Ads1115Adc.h"
+#include "hal/AnalogIn.h"
 #include "util/MedianFilter.h"
 
 class PhSensor : public CalibratedPhProbe {
 public:
-  PhSensor(Ads1115Adc& adc, uint8_t channel, const TemperatureProbes& temps,
+  PhSensor(AnalogIn& adc, float dividerFactor, const TemperatureProbes& temps,
            const PhCalibration& cal)
-      : adc_(adc), channel_(channel), temps_(temps), cal_(cal) {}
+      : adc_(adc), factor_(dividerFactor), temps_(temps), cal_(cal) {}
 
-  bool begin() override { return adc_.ok(); }
+  bool begin() override {
+    adc_.begin();
+    return true;
+  }
 
   void update(uint32_t nowMs) override {
     now_ = nowMs;
-    if (!adc_.ok()) return;
-    if (!adc_.busy()) {
-      adc_.startSingleEnded(channel_);
-      startedMs_ = nowMs;
-      return;
-    }
-    float v;
-    if (adc_.poll(v)) {
-      filter_.push(v);
-      volts_ = filter_.median();
-      lastOkMs_ = nowMs;
-      haveReading_ = true;
-    } else if (nowMs - startedMs_ > kConversionTimeoutMs) {
-      adc_.startSingleEnded(channel_);  // reintentar
-      startedMs_ = nowMs;
-    }
+    const float pinV = adc_.readVolts();
+    // Pin en ~0 V: módulo sin alimentación, Po desconectado o capacitor en serie.
+    if (pinV < kMinPinVolts) return;
+    filter_.push(pinV * factor_);
+    volts_ = filter_.median();
+    lastOkMs_ = nowMs;
+    haveReading_ = true;
   }
 
   bool healthy() const override {
@@ -52,18 +49,17 @@ public:
   const PhCalibration& calibration() const override { return cal_; }
 
 private:
-  static constexpr uint32_t kConversionTimeoutMs = 100;  // a 128 SPS tarda ~8 ms
   static constexpr uint32_t kFreshMs = 2000;
+  static constexpr float kMinPinVolts = 0.05f;
 
   bool fresh() const { return haveReading_ && now_ - lastOkMs_ <= kFreshMs; }
 
-  Ads1115Adc& adc_;
-  uint8_t channel_;
+  AnalogIn& adc_;
+  float factor_;
   const TemperatureProbes& temps_;
   PhCalibration cal_;
-  MedianFilter<float, 7> filter_;
+  MedianFilter<float, 9> filter_;
   float volts_ = 0.0f;
-  uint32_t startedMs_ = 0;
   uint32_t lastOkMs_ = 0;
   uint32_t now_ = 0;
   bool haveReading_ = false;

@@ -4,7 +4,7 @@
 //
 // Concurrencia: los callbacks corren en la tarea de AsyncTCP. Solo hacen:
 //   - push() de comandos a la CommandQueue,
-//   - leer la copia de la receta/límites/ruta del CSV protegida con un spinlock,
+//   - leer la copia de la receta/caudales/ruta del CSV protegida con un spinlock,
 //   - anotar clientes nuevos (el historial se les envía desde el loop principal),
 //   - (solo simulación) activar fallas simuladas: flags atómicos del modelo.
 #include <Arduino.h>
@@ -25,14 +25,14 @@ public:
   void broadcast(const char* json, size_t len);
   bool sendTo(uint32_t clientId, const char* json, size_t len);
   bool takeNewClient(uint32_t& clientId);  // clientes que esperan el historial
-  void setSnapshot(const Recipe& r, const FlowLimits& limits, const char* csvPath);
+  void setSnapshot(const Recipe& r, const PumpFlows& flows, const char* csvPath);
   void maintenance();                      // cada ~1 s: limpia clientes caídos
   size_t clientCount() const { return ws_.count(); }
 
 private:
   struct Snapshot {
     Recipe recipe;
-    FlowLimits limits;
+    PumpFlows flows;
     char csvPath[32];
   };
 

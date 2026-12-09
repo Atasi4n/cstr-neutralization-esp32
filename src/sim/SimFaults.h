@@ -3,10 +3,9 @@
 // Se pueden activar desde la tarea de AsyncTCP: flags atómicos, sin tocar al controlador.
 #include <cstdint>
 
+// Bits 0 y 1 libres (eran el flotador y la falta de 12 V, quitados del montaje real).
 enum class SimFault : uint8_t {
-  HighLevel = 1u << 0,  // flotador de nivel alto
-  RailLost = 1u << 1,   // interruptor general apagado / sin 12 V
-  PhDead = 1u << 2,     // sonda de pH sin lectura
+  PhDead = 1u << 2,  // sonda de pH sin lectura
 };
 
 class SimFaultControl {

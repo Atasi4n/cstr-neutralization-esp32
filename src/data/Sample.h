@@ -10,9 +10,6 @@ struct Sample {
   float tReactorC;
   float tFeedAC;
   float tFeedBC;
-  float co2Pct;
-  float co2RateMlMin;
-  float co2CumulativeMl;
   float flowALpm;
   float flowBLpm;
   uint8_t state;         // State

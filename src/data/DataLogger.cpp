@@ -77,8 +77,7 @@ void DataLogger::startRun(uint32_t runNumber) {
   if (file_) {
     file_.printf("# corrida %lu\n", static_cast<unsigned long>(runNumber));
     file_.print(
-        "t_s,pumped_s,ph,t_reactor_c,t_feed_a_c,t_feed_b_c,co2_pct,co2_ml_min,co2_cum_ml,"
-        "flow_a_lpm,flow_b_lpm,state,faults\n");
+        "t_s,pumped_s,ph,t_reactor_c,t_feed_a_c,t_feed_b_c,flow_a_lpm,flow_b_lpm,state,faults\n");
   }
 }
 
@@ -112,9 +111,6 @@ void DataLogger::writeCsvLine(const Sample& s) {
   n += putFloat(line + n, sizeof(line) - n, s.tReactorC, 2);
   n += putFloat(line + n, sizeof(line) - n, s.tFeedAC, 2);
   n += putFloat(line + n, sizeof(line) - n, s.tFeedBC, 2);
-  n += putFloat(line + n, sizeof(line) - n, s.co2Pct, 2);
-  n += putFloat(line + n, sizeof(line) - n, s.co2RateMlMin, 1);
-  n += putFloat(line + n, sizeof(line) - n, s.co2CumulativeMl, 1);
   n += putFloat(line + n, sizeof(line) - n, s.flowALpm, 3);
   n += putFloat(line + n, sizeof(line) - n, s.flowBLpm, 3);
   n += snprintf(line + n, sizeof(line) - n, ",%u,%u\n", s.state, s.faults);

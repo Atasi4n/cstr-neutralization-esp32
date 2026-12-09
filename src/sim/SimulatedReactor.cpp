@@ -2,12 +2,9 @@
 
 #include <cmath>
 
-#include "core/ProcessCalculator.h"
-
-SimulatedReactor::SimulatedReactor(const FlowActuator& pumpA, const FlowActuator& pumpB,
-                                   const PowerActuator& stirrer, const FlowActuator* airPump,
-                                   Params p)
-    : pumpA_(pumpA), pumpB_(pumpB), stirrer_(stirrer), air_(airPump), p_(p) {
+SimulatedReactor::SimulatedReactor(const PumpActuator& pumpA, const PumpActuator& pumpB,
+                                   const ValveActuator& valve, Params p)
+    : pumpA_(pumpA), pumpB_(pumpB), valve_(valve), p_(p) {
   ph_.cal_ = idealCalibration();
   reset();
 }
@@ -51,11 +48,10 @@ float SimulatedReactor::SimPh::ph() const {
 }
 
 void SimulatedReactor::reset() {
-  a_ = b_ = dissolved_ = x_ = 0.0f;
+  a_ = b_ = 0.0f;
   phTrue_ = computePh();
   voltsRead_ = moduleVolts(phTrue_, p_.ambientC);
-  co2Read_ = releaseMlMin_ = 0.0f;
-  tReactor_ = tFeed_ = p_.ambientC;
+  tReactor_ = p_.ambientC;
 }
 
 float SimulatedReactor::noise(float amplitude) {
@@ -86,35 +82,13 @@ void SimulatedReactor::update(uint32_t nowMs) {
   if (dtMin > 0.05f) dtMin = 0.05f;  // estabilidad numérica si el loop se trabó
 
   const float V = p_.reactorVolumeL;
-  const float qA = pumpA_.flowLpm();
-  const float qB = pumpB_.flowLpm();
-  const float q = qA + qB;  // rebose: sale lo que entra
+  const bool feeding = valve_.isOpen();
+  const float qA = feeding ? pumpA_.flowLpm() : 0.0f;
+  const float qB = feeding ? pumpB_.flowLpm() : 0.0f;
+  const float q = qA + qB;  // la llave de paso deja salir lo que entra (nivel constante)
 
   a_ += (qA * p_.feedCitricM - q * a_) / V * dtMin;
   b_ += (qB * p_.feedBicarbonateM - q * b_) / V * dtMin;
-
-  // CO2: generación -> disuelto -> liberación a la fase gas.
-  const float genMolMin = std::fmin(3.0f * qA * p_.feedCitricM, qB * p_.feedBicarbonateM);
-  const float k = p_.releaseRatePerMin * (0.3f + stirrer_.power());
-  const float excess = dissolved_ - p_.co2SaturationMolL;
-  const float releaseMolMin = excess > 0.0f ? k * excess * V : 0.0f;
-  dissolved_ += (genMolMin / V - q * dissolved_ / V - releaseMolMin / V) * dtMin;
-  if (dissolved_ < 0.0f) dissolved_ = 0.0f;
-
-  const float vm = ProcessCalculator::molarVolumeL(tReactor_, 1.0f);
-  const float releaseLMin = releaseMolMin * vm;
-  releaseMlMin_ = releaseLMin * 1000.0f;
-
-  // Espacio de cabeza: entra CO2 liberado (+ aire), sale la mezcla.
-  const float airLMin = air_ != nullptr ? air_->flowLpm() : 0.0f;
-  x_ += (releaseLMin - x_ * (airLMin + releaseLMin)) / p_.headspaceL * dtMin;
-  if (x_ < 0.0f) x_ = 0.0f;
-  if (x_ > 1.0f) x_ = 1.0f;
-
-  // Sensor: retraso de primer orden + ruido.
-  const float alpha = dtMin * 60.0f / (p_.sensorLagS + dtMin * 60.0f);
-  co2Read_ += alpha * (x_ - co2Read_);
-  co2Read_ = std::fmax(0.0f, co2Read_ + noise(0.0005f));
 
   phTrue_ = computePh();
   const float buffer = buffer_.load();
@@ -124,5 +98,4 @@ void SimulatedReactor::update(uint32_t nowMs) {
   // Efecto térmico mínimo (~−0.2 °C en estado estable).
   const float target = p_.ambientC - 0.2f * (q > 0.0f ? 1.0f : 0.0f);
   tReactor_ += (target - tReactor_) * (dtMin / 3.0f);
-  tFeed_ = p_.ambientC;
 }

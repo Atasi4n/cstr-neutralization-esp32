@@ -1,20 +1,10 @@
 #include "core/SafetyMonitor.h"
 
-SafetyMonitor::SafetyMonitor(const BinaryInput& highLevel, const BinaryInput& railPresent,
-                             const Sensor& ph, const Sensor* co2, const FlowActuator& pumpA,
-                             const FlowActuator& pumpB, SafetyConfig cfg)
-    : highLevel_(highLevel),
-      railPresent_(railPresent),
-      ph_(ph),
-      co2_(co2),
-      pumpA_(pumpA),
-      pumpB_(pumpB),
-      cfg_(cfg) {}
+SafetyMonitor::SafetyMonitor(const PhProbe& ph, const PumpActuator& pumpA,
+                             const PumpActuator& pumpB, SafetyConfig cfg)
+    : ph_(ph), pumpA_(pumpA), pumpB_(pumpB), cfg_(cfg) {}
 
-void SafetyMonitor::begin(uint32_t nowMs) {
-  lastPhOkMs_ = nowMs;
-  lastCo2OkMs_ = nowMs;
-}
+void SafetyMonitor::begin(uint32_t nowMs) { lastPhOkMs_ = nowMs; }
 
 float SafetyMonitor::effluentL() const {
   return pumpA_.dispensedLiters() + pumpB_.dispensedLiters();
@@ -23,15 +13,15 @@ float SafetyMonitor::effluentL() const {
 FaultFlags SafetyMonitor::evaluate(uint32_t nowMs) {
   FaultFlags f;
 
-  if (highLevel_.active()) f.set(Fault::HighLevel);
-  if (!railPresent_.active()) f.set(Fault::RailLost);
-
-  if (ph_.healthy()) lastPhOkMs_ = nowMs;
-  else if (nowMs - lastPhOkMs_ > cfg_.staleMs) f.set(Fault::PhStale);
-
-  if (co2_ != nullptr) {
-    if (co2_->healthy()) lastCo2OkMs_ = nowMs;
-    else if (nowMs - lastCo2OkMs_ > cfg_.staleMs) f.set(Fault::Co2Stale);
+  // Sin calibración no hay pH aunque el módulo entregue voltaje: es otra falla (y otro remedio).
+  // El contador de "sin lectura" arranca recién cuando hay calibración.
+  if (!ph_.calibrated()) {
+    f.set(Fault::PhNotCalibrated);
+    lastPhOkMs_ = nowMs;
+  } else if (ph_.healthy()) {
+    lastPhOkMs_ = nowMs;
+  } else if (nowMs - lastPhOkMs_ > cfg_.staleMs) {
+    f.set(Fault::PhStale);
   }
 
   if (bottleCapacityL_ > 0.0f && effluentL() >= cfg_.effluentFraction * bottleCapacityL_)

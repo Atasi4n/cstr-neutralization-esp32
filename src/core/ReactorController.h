@@ -19,20 +19,17 @@ const char* rejectName(Reject r);
 
 struct ControllerConfig {
   float reactorVolumeL;
-  float stirrerPower;   // 0..1
-  uint32_t tailMs;      // tras Stopped/Fault: seguir registrando (y en Stopped, agitar + aire)
+  uint32_t tailMs;      // tras Stopped/Fault: seguir registrando (y en Stopped, agitando)
 };
 
 class ReactorController {
 public:
   struct Actuators {
-    FlowActuator& pumpA;
-    FlowActuator& pumpB;
-    PowerActuator& stirrer;
-    FlowActuator* airPump;  // nullptr si no hay barrido
+    PumpActuator& pumpA;
+    PumpActuator& pumpB;
+    SwitchActuator& stirrer;
+    ValveActuator& outletValve;  // salida de líquido: abierta solo en Running
   };
-
-  static constexpr uint32_t kMaxCalibrationS = 600;
 
   ReactorController(CommandSource& queue, SafetyMonitor& safety, const Actuators& act,
                     ControllerConfig cfg, ConfigHandler* config = nullptr);
@@ -45,16 +42,18 @@ public:
   uint32_t pumpedMs() const { return pumpedMs_; }
   uint32_t remainingMs() const;
   FaultFlags activeFaults() const { return active_; }    // evaluación más reciente
+  FaultFlags blockingFaults() const;                     // las que cuentan (modo prueba sin pH)
+  bool testMode() const { return testMode_; }
   FaultFlags latchedFaults() const { return latched_; }  // las que causaron / ocurrieron en Fault
   Reject lastReject() const { return lastReject_; }
   RecipeError lastRecipeError() const { return lastRecipeError_; }
   uint32_t runId() const { return runId_; }   // cambia al iniciar una corrida nueva
   bool loggingActive(uint32_t nowMs) const;
-  FlowLimits flowLimits() const;
+  PumpFlows pumpFlows() const;                // caudales calibrados
 
   // Calibración en curso (estado Calibrating).
   uint8_t calibrationTarget() const { return cal_.target; }
-  float calibrationDuty() const { return cal_.duty; }
+  float calibrationSeconds() const { return cal_.seconds; }
   uint32_t calibrationRemainingMs(uint32_t nowMs) const;
 
 private:
@@ -62,12 +61,11 @@ private:
   void transitionTo(State next, uint32_t nowMs);
   void onEnter(State s, uint32_t nowMs);
   void onExit(State s, uint32_t nowMs);
-  FlowActuator* pumpById(uint8_t id) const;
+  PumpActuator* pumpById(uint8_t id) const;
+  void revalidateRecipe();
 
-  void pumpsOn();
-  void pumpsOff();
-  void auxOn();   // agitador + aire de barrido
-  void auxOff();
+  void pumpsOn();   // bombas + válvula de salida abierta
+  void pumpsOff();  // bombas + válvula de salida cerrada
   void allOff();
   void resetTotals();
 
@@ -87,7 +85,7 @@ private:
   uint32_t lastMs_ = 0;
   uint32_t endedAtMs_ = 0;  // entrada a Stopped / Fault
   uint32_t runId_ = 0;
-  bool auxActive_ = false;
   CalArgs cal_{};
   uint32_t calStartMs_ = 0;
+  bool testMode_ = false;  // no persiste: se apaga al reiniciar
 };

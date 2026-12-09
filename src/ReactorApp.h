@@ -1,41 +1,39 @@
 #pragma once
 // Composición del sistema: crea todos los objetos UNA vez (estáticos) e inyecta
-// dependencias por constructor. Cambiar de modelo de sensor/bomba = cambiar una línea aquí.
-// También aplica los comandos de configuración (calibraciones, sondas) en el loop principal.
+// dependencias por constructor. Cambiar de modelo de sensor/actuador = cambiar una línea aquí.
+// También aplica los comandos de configuración (calibraciones) en el loop principal.
+//
+// Montaje real (2026-12-09): relés todo/nada para bombas A/B, agitador y válvula; pH por el ADC
+// interno (GPIO34); DHT11. Sin botones físicos, sin detección de 12 V y sin CO2.
 #include <Arduino.h>
 #include <LittleFS.h>
 
 #include "comm/CommandQueue.h"
-#include "comm/PhysicalControls.h"
 #include "comm/WebPanel.h"
 #include "config/Constants.h"
 #include "config/Features.h"
 #include "config/Pins.h"
-#include "core/Co2Estimator.h"
 #include "core/ReactorController.h"
 #include "core/SafetyMonitor.h"
-#include "core/SweepEstimator.h"
 #include "data/DataLogger.h"
 #include "data/Sample.h"
 #include "data/SettingsStore.h"
-#include "devices/Button.h"
 #include "devices/CalibratedPhProbe.h"
 #include "devices/CalibrationBook.h"
 #include "devices/Pump.h"
+#include "devices/RelayValve.h"
 #include "devices/Stirrer.h"
-#include "hal/PwmOutput.h"
+#include "hal/DigitalOut.h"
 #include "util/PeriodicTimer.h"
 
 #ifdef SIMULATION
 #include "sim/SimulatedReactor.h"
 #else
-#include "devices/LevelSwitch.h"
 #include "devices/PhSensor.h"
-#include "devices/RailMonitor.h"
+#include "hal/AnalogIn.h"
 #if REACTOR_TEMPERATURE
-#include "devices/TemperatureArray.h"
+#include "devices/Dht11Sensor.h"
 #endif
-#include "hal/Ads1115Adc.h"
 #endif
 
 class ReactorApp : public ConfigHandler {
@@ -59,25 +57,21 @@ private:
 
   static PumpCalibration defaultPumpCal();
 
-  // ── HAL ──
-  PwmOutput pwmA_{pins::kPumpA};
-  PwmOutput pwmB_{pins::kPumpB};
-  PwmOutput pwmStirrer_{pins::kStirrer};
-  PwmOutput pwmAir_{pins::kAirPump};
+  // ── HAL: relés ──
+  DigitalOut relayPumpA_{pins::kRelayPumpA, pins::kRelayActiveLow};
+  DigitalOut relayPumpB_{pins::kRelayPumpB, pins::kRelayActiveLow};
+  DigitalOut relayStirrer_{pins::kRelayStirrer, pins::kRelayActiveLow};
+  DigitalOut relayValve_{pins::kRelayValve, pins::kRelayActiveLow};
 
   // ── Actuadores ──
-  Pump pumpA_{pwmA_, defaultPumpCal()};
-  Pump pumpB_{pwmB_, defaultPumpCal()};
-  Pump airPump_{pwmAir_, defaultPumpCal()};  // bomba de aire de barrido (si aplica)
-  Stirrer stirrer_{pwmStirrer_};
-  Button btnStart_{pins::kButtonStart};
-  Button btnPause_{pins::kButtonPause};
+  Pump pumpA_{relayPumpA_, defaultPumpCal()};
+  Pump pumpB_{relayPumpB_, defaultPumpCal()};
+  Stirrer stirrer_{relayStirrer_};
+  RelayValve outletValve_{relayValve_};
 
   // ── Sensores ──
 #ifdef SIMULATION
-  SimulatedReactor sim_{pumpA_, pumpB_, stirrer_, &airPump_};
-  BinaryInput& highLevel_ = sim_.highLevel();
-  BinaryInput& rail_ = sim_.railPresent();
+  SimulatedReactor sim_{pumpA_, pumpB_, outletValve_};
   CalibratedPhProbe& ph_ = sim_.ph();
 #if REACTOR_TEMPERATURE
   TemperatureProbes& temps_ = sim_.temps();
@@ -85,26 +79,18 @@ private:
   NoTemperatureProbes noTemps_;
   TemperatureProbes& temps_ = noTemps_;
 #endif
-  GasSensor* co2Sensor_ = &sim_.co2();
-  SweepEstimator sweep_{sim_.co2(), airPump_};
-  Co2Estimator* co2Estimator_ = &sweep_;
   SimFaultControl* simControl_ = &sim_;
 #else
-  Ads1115Adc adc_{};
+  AnalogIn phAdc_{pins::kPhAnalog, constants::kPhAdcSamples};
 #if REACTOR_TEMPERATURE
-  TemperatureArray tempArray_{pins::kOneWire};
-  TemperatureProbes& temps_ = tempArray_;
+  Dht11Sensor dht_{pins::kDht11};
+  TemperatureProbes& temps_ = dht_;
 #else
   NoTemperatureProbes noTemps_;
   TemperatureProbes& temps_ = noTemps_;
 #endif
-  PhSensor phSensor_{adc_, constants::kPhAdcChannel, temps_, PhCalibration{}};
-  LevelSwitch highLevel_{pins::kLevelHigh};
-  RailMonitor rail_{pins::kRail12vSense, constants::kRailDividerRatio};
+  PhSensor phSensor_{phAdc_, constants::kPhDividerFactor, temps_, PhCalibration{}};
   CalibratedPhProbe& ph_ = phSensor_;
-  // Sensor de CO2 PENDIENTE de elegir: sin él no hay estimación ni falla Co2Stale.
-  GasSensor* co2Sensor_ = nullptr;
-  Co2Estimator* co2Estimator_ = nullptr;
   SimFaultControl* simControl_ = nullptr;
 #endif
 
@@ -114,7 +100,6 @@ private:
   ReactorController controller_;
 
   // ── Interfaz y datos ──
-  PhysicalControls controls_{btnStart_, btnPause_, queue_};
   WebPanel web_{queue_, constants::kReactorVolumeL, simControl_};
   DataLogger logger_{LittleFS};
   SettingsStore settings_;
@@ -130,12 +115,12 @@ private:
   Recipe lastRecipe_{};
   State lastState_ = State::Idle;
   bool wasLogging_ = false;
-  bool pumpSaved_[CalibrationBook::kPumps] = {};
+  bool pumpSaved_[kPumpCount] = {};
   bool phSaved_ = false;
   bool calDirty_ = true;  // publicar el mensaje "cal" cuanto antes
   bool fsOk_ = false;
 
-  static constexpr size_t kJsonBufSize = 2560;
-  static constexpr size_t kHistoryChunk = 30;
+  static constexpr size_t kJsonBufSize = 2048;
+  static constexpr size_t kHistoryChunk = 40;
   char json_[kJsonBufSize] = {};
 };

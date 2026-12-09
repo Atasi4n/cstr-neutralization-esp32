@@ -1,14 +1,6 @@
 #include "core/ReactorController.h"
 
-namespace {
-// Fallas que importan aunque no haya corrida: el hardware no está en condiciones de mover nada.
-FaultFlags hardwareFaults(FaultFlags f) {
-  FaultFlags h;
-  if (f.has(Fault::HighLevel)) h.set(Fault::HighLevel);
-  if (f.has(Fault::RailLost)) h.set(Fault::RailLost);
-  return h;
-}
-}  // namespace
+#include "config/Constants.h"
 
 const char* stateName(State s) {
   switch (s) {
@@ -49,32 +41,42 @@ void ReactorController::begin(uint32_t nowMs) {
   latched_.clear();
   safety_.setBottleCapacityL(recipe_.bottleCapacityL);
   safety_.begin(nowMs);
+  revalidateRecipe();
 }
 
-FlowLimits ReactorController::flowLimits() const {
-  FlowLimits l;
-  const float a = act_.pumpA.maxFlowLpm();
-  const float b = act_.pumpB.maxFlowLpm();
-  l.maxPumpLpm = a < b ? a : b;
-  l.maxAirLpm = act_.airPump != nullptr ? act_.airPump->maxFlowLpm() : 0.0f;
-  return l;
+PumpFlows ReactorController::pumpFlows() const {
+  PumpFlows f;
+  f.aLpm = act_.pumpA.ratedFlowLpm();
+  f.bLpm = act_.pumpB.ratedFlowLpm();
+  return f;
+}
+
+void ReactorController::revalidateRecipe() {
+  lastRecipeError_ = ProcessCalculator::validate(recipe_, pumpFlows(), cfg_.reactorVolumeL);
+}
+
+FaultFlags ReactorController::blockingFaults() const {
+  FaultFlags f = active_;
+  if (testMode_) f.bits &= static_cast<uint16_t>(~kPhFaultBits);
+  return f;
 }
 
 void ReactorController::update(uint32_t nowMs) {
   // 1) Seguridad. En Idle todo está apagado: las fallas solo bloquean el inicio.
-  //    Calibrando solo importan las fallas de hardware (el pH puede no estar calibrado aún).
+  //    Calibrando no importan (el pH puede no estar calibrado y no hay corrida).
+  //    En modo prueba se ignoran las fallas de pH.
   active_ = safety_.evaluate(nowMs);
-  const FaultFlags relevant = state_ == State::Calibrating ? hardwareFaults(active_) : active_;
-  if (relevant.any()) {
+  const FaultFlags blocking = blockingFaults();
+  if (blocking.any() && state_ != State::Calibrating) {
     if (state_ == State::Fault) {
-      latched_.merge(active_);
+      latched_.merge(blocking);
     } else if (state_ != State::Idle) {
-      latched_ = relevant;
+      latched_ = blocking;
       transitionTo(State::Fault, nowMs);
     }
   }
 
-  // 2) Comandos (de la web y de los botones, misma cola).
+  // 2) Comandos del panel web.
   Command cmd;
   while (queue_.pop(cmd)) handle(cmd, nowMs);
 
@@ -88,7 +90,8 @@ void ReactorController::update(uint32_t nowMs) {
   }
   if (state_ == State::Calibrating && calibrationRemainingMs(nowMs) == 0)
     transitionTo(State::Idle, nowMs);
-  if (state_ == State::Stopped && auxActive_ && nowMs - endedAtMs_ >= cfg_.tailMs) auxOff();
+  if (state_ == State::Stopped && act_.stirrer.isOn() && nowMs - endedAtMs_ >= cfg_.tailMs)
+    act_.stirrer.off();
 
   lastMs_ = nowMs;
 }
@@ -105,8 +108,8 @@ void ReactorController::handle(const Command& cmd, uint32_t nowMs) {
       lastReject_ = Reject::ConfigFailed;
       return;
     }
-    // Una calibración nueva puede cambiar el caudal máximo: revalidar la receta vigente.
-    lastRecipeError_ = ProcessCalculator::validate(recipe_, cfg_.reactorVolumeL, flowLimits());
+    // Un caudal nuevo cambia el efluente previsto: revalidar la receta vigente.
+    revalidateRecipe();
     return;
   }
 
@@ -116,12 +119,12 @@ void ReactorController::handle(const Command& cmd, uint32_t nowMs) {
         lastReject_ = Reject::WrongState;
         return;
       }
-      if (active_.any()) {
+      if (blockingFaults().any()) {
         lastReject_ = Reject::FaultActive;
         return;
       }
       if (state_ == State::Idle) {
-        lastRecipeError_ = ProcessCalculator::validate(recipe_, cfg_.reactorVolumeL, flowLimits());
+        revalidateRecipe();
         if (lastRecipeError_ != RecipeError::None) {
           lastReject_ = Reject::InvalidRecipe;
           return;
@@ -145,7 +148,7 @@ void ReactorController::handle(const Command& cmd, uint32_t nowMs) {
       {
         // Reset = el operador confirmó que vació el botellón: EffluentFull se
         // resuelve justamente al volver a Idle (se ponen a cero los totales).
-        FaultFlags blocking = active_;
+        FaultFlags blocking = blockingFaults();
         blocking.bits &= static_cast<uint16_t>(~static_cast<uint16_t>(Fault::EffluentFull));
         if (blocking.any()) {
           lastReject_ = Reject::FaultActive;
@@ -155,18 +158,31 @@ void ReactorController::handle(const Command& cmd, uint32_t nowMs) {
       transitionTo(State::Idle, nowMs);
       return;
 
-    case CommandType::SetRecipe:
+    case CommandType::SetRecipe: {
       if (state_ != State::Idle) {
         lastReject_ = Reject::WrongState;
         return;
       }
-      lastRecipeError_ = ProcessCalculator::validate(cmd.recipe, cfg_.reactorVolumeL, flowLimits());
-      if (lastRecipeError_ != RecipeError::None) {
+      const RecipeError e = ProcessCalculator::validate(cmd.recipe, pumpFlows(), cfg_.reactorVolumeL);
+      // Sin bombas calibradas la receta se acepta igual (se puede preparar antes de calibrar);
+      // el inicio queda bloqueado hasta calibrarlas.
+      if (e != RecipeError::None && e != RecipeError::PumpNotCalibrated) {
+        lastRecipeError_ = e;
         lastReject_ = Reject::InvalidRecipe;
         return;
       }
       recipe_ = cmd.recipe;
+      lastRecipeError_ = e;
       safety_.setBottleCapacityL(recipe_.bottleCapacityL);
+      return;
+    }
+
+    case CommandType::SetTestMode:
+      if (state_ != State::Idle) {
+        lastReject_ = Reject::WrongState;
+        return;
+      }
+      testMode_ = cmd.cal.value != 0.0f;
       return;
 
     case CommandType::CalibratePump:
@@ -174,12 +190,8 @@ void ReactorController::handle(const Command& cmd, uint32_t nowMs) {
         lastReject_ = Reject::WrongState;
         return;
       }
-      if (hardwareFaults(active_).any()) {
-        lastReject_ = Reject::FaultActive;
-        return;
-      }
-      if (pumpById(cmd.cal.target) == nullptr || !(cmd.cal.duty > 0.0f) || cmd.cal.duty > 1.0f ||
-          !(cmd.cal.seconds >= 1.0f) || cmd.cal.seconds > kMaxCalibrationS) {
+      if (pumpById(cmd.cal.target) == nullptr || !(cmd.cal.seconds >= 1.0f) ||
+          cmd.cal.seconds > constants::kMaxCalibrationS) {
         lastReject_ = Reject::InvalidArgs;
         return;
       }
@@ -193,11 +205,10 @@ void ReactorController::handle(const Command& cmd, uint32_t nowMs) {
   }
 }
 
-FlowActuator* ReactorController::pumpById(uint8_t id) const {
+PumpActuator* ReactorController::pumpById(uint8_t id) const {
   switch (id) {
     case 0: return &act_.pumpA;
     case 1: return &act_.pumpB;
-    case 2: return act_.airPump;
   }
   return nullptr;
 }
@@ -233,14 +244,14 @@ void ReactorController::onEnter(State s, uint32_t nowMs) {
       break;
     case State::Running:
       lastMs_ = nowMs;  // las pausas no suman tiempo de bombeo
-      auxOn();
+      act_.stirrer.on();
       pumpsOn();
       break;
     case State::Paused:
-      pumpsOff();  // agitador, aire y registro siguen
+      pumpsOff();  // agitador y registro siguen
       break;
     case State::Stopped:
-      pumpsOff();  // agitador y aire siguen tailMs para capturar la cola de CO2
+      pumpsOff();  // el agitador sigue tailMs mientras se registra la cola
       endedAtMs_ = nowMs;
       break;
     case State::Fault:
@@ -248,9 +259,9 @@ void ReactorController::onEnter(State s, uint32_t nowMs) {
       endedAtMs_ = nowMs;
       break;
     case State::Calibrating:
-      allOff();
+      allOff();  // válvula cerrada: se recoge en probeta, no en el reactor
       calStartMs_ = nowMs;
-      pumpById(cal_.target)->setRawDuty(cal_.duty);
+      pumpById(cal_.target)->start();
       break;
   }
 }
@@ -276,38 +287,27 @@ bool ReactorController::loggingActive(uint32_t nowMs) const {
   return false;
 }
 
+// La válvula de salida acompaña a las bombas: abierta solo mientras entra líquido
+// (Running). En pausa, fin, falla, Idle y calibración queda cerrada y el nivel se conserva.
+// El caudal de salida lo fija la llave de paso manual en serie.
 void ReactorController::pumpsOn() {
-  act_.pumpA.setFlowLpm(recipe_.pumpFlowLpm);
-  act_.pumpB.setFlowLpm(recipe_.pumpFlowLpm);
+  act_.outletValve.open();
+  act_.pumpA.start();
+  act_.pumpB.start();
 }
 
 void ReactorController::pumpsOff() {
   act_.pumpA.stop();
   act_.pumpB.stop();
-}
-
-void ReactorController::auxOn() {
-  act_.stirrer.setPower(cfg_.stirrerPower);
-  if (act_.airPump != nullptr) {
-    if (recipe_.sweepAirLpm > 0.0f) act_.airPump->setFlowLpm(recipe_.sweepAirLpm);
-    else act_.airPump->stop();
-  }
-  auxActive_ = true;
-}
-
-void ReactorController::auxOff() {
-  act_.stirrer.stop();
-  if (act_.airPump != nullptr) act_.airPump->stop();
-  auxActive_ = false;
+  act_.outletValve.close();
 }
 
 void ReactorController::allOff() {
   pumpsOff();
-  auxOff();
+  act_.stirrer.off();
 }
 
 void ReactorController::resetTotals() {
   act_.pumpA.resetTotal();
   act_.pumpB.resetTotal();
-  if (act_.airPump != nullptr) act_.airPump->resetTotal();
 }

@@ -1,7 +1,6 @@
 #include "ReactorApp.h"
 
 #include <WiFi.h>
-#include <Wire.h>
 
 #include <cmath>
 
@@ -17,22 +16,25 @@ const Sample& loggerAt(const void* ctx, size_t i) {
 }  // namespace
 
 PumpCalibration ReactorApp::defaultPumpCal() {
-  return PumpCalibration(kDefaultPumpLpmPerDuty, 0.0f, kDefaultPumpMinDuty);
+#ifdef SIMULATION
+  return PumpCalibration(0.25f);  // para usar el panel sin calibrar primero
+#else
+  return PumpCalibration{};  // sin calibrar: el inicio queda bloqueado hasta medir el caudal
+#endif
 }
 
 ReactorApp::ReactorApp()
-    : safety_(highLevel_, rail_, ph_, co2Sensor_, pumpA_, pumpB_,
-              SafetyConfig{kSensorStaleMs, kEffluentFaultFraction}),
+    : safety_(ph_, pumpA_, pumpB_, SafetyConfig{kSensorStaleMs, kEffluentFaultFraction}),
       controller_(queue_, safety_,
-                  ReactorController::Actuators{pumpA_, pumpB_, stirrer_, &airPump_},
-                  ControllerConfig{kReactorVolumeL, kStirrerPower, kStoppedTailMs}, this) {}
+                  ReactorController::Actuators{pumpA_, pumpB_, stirrer_, outletValve_},
+                  ControllerConfig{kReactorVolumeL, kStoppedTailMs}, this) {}
 
 void ReactorApp::begin() {
-  // 1) Actuadores apagados ANTES que cualquier otra cosa.
+  // 1) Relés sueltos ANTES que cualquier otra cosa.
   pumpA_.begin();
   pumpB_.begin();
-  airPump_.begin();
   stirrer_.begin();
+  outletValve_.begin();  // cerrada
 
   Serial.begin(115200);
   Serial.println();
@@ -47,23 +49,11 @@ void ReactorApp::begin() {
   if (fsOk_) logger_.begin();
   else Serial.println("[reactor] ERROR: LittleFS no monta");
 
-#ifndef SIMULATION
-  Wire.begin(pins::kI2cSda, pins::kI2cScl);
-  if (!adc_.begin(Wire)) Serial.println("[reactor] ERROR: ADS1115 no responde");
-#if REACTOR_TEMPERATURE
-  if (!tempArray_.begin()) Serial.println("[reactor] AVISO: no hay sondas DS18B20");
-  Serial.printf("[reactor] sondas de temperatura: %u\n", tempArray_.probeCount());
-#endif
-  highLevel_.begin();
-  rail_.begin();
-#endif
   ph_.begin();
-  temps_.begin();
-  if (co2Sensor_ != nullptr) co2Sensor_->begin();
+  if (!temps_.begin()) Serial.println("[reactor] ERROR: no se pudo iniciar el sensor de temperatura");
 
-  loadSettings();  // después de descubrir las sondas (asignación por dirección)
+  loadSettings();
 
-  controls_.begin();
   controller_.begin(millis());
   publishSnapshot();
 
@@ -75,8 +65,8 @@ void ReactorApp::begin() {
 }
 
 void ReactorApp::loadSettings() {
-  for (uint8_t id = 0; id < CalibrationBook::kPumps; ++id) {
-    PumpCalibration cal = defaultPumpCal();
+  for (uint8_t id = 0; id < kPumpCount; ++id) {
+    PumpCalibration cal;
     pumpSaved_[id] = settings_.loadPump(static_cast<PumpId>(id), cal);
     if (pumpSaved_[id]) pumpById(id)->setCalibration(cal);
   }
@@ -84,15 +74,6 @@ void ReactorApp::loadSettings() {
   PhCalibration phCal;
   phSaved_ = settings_.loadPh(phCal);
   if (phSaved_) ph_.setCalibration(phCal);
-
-#if !defined(SIMULATION) && REACTOR_TEMPERATURE
-  for (uint8_t role = 0; role < kTempRoleCount; ++role) {
-    uint8_t addr[8];
-    if (settings_.loadTempRole(role, addr) &&
-        !tempArray_.assign(static_cast<TempRole>(role), addr))
-      Serial.printf("[reactor] AVISO: la sonda del rol %u no esta en el bus\n", role);
-  }
-#endif
 
   // La receta guardada entra por la cola como cualquier otra: el controlador la valida.
   Recipe r;
@@ -104,7 +85,6 @@ Pump* ReactorApp::pumpById(uint8_t id) {
   switch (id) {
     case 0: return &pumpA_;
     case 1: return &pumpB_;
-    case 2: return &airPump_;
   }
   return nullptr;
 }
@@ -113,27 +93,26 @@ bool ReactorApp::applyConfig(const Command& cmd) {
   const CalArgs& a = cmd.cal;
   calDirty_ = true;
   switch (cmd.type) {
-    case CommandType::PumpCalPoint:
-      return calBook_.addPumpPoint(a.target, a.duty, a.seconds, a.value);
-
-    case CommandType::PumpCalSave: {
+    case CommandType::PumpCalSet: {
       Pump* p = pumpById(a.target);
-      if (p == nullptr) return false;
-      PumpCalibration cal = p->calibration();
-      if (!calBook_.fitPump(a.target, a.duty, cal)) return false;
+      PumpCalibration cal;
+      if (p == nullptr || !PumpCalibration::fromCollected(a.value, a.seconds, cal)) return false;
       p->setCalibration(cal);
       settings_.savePump(static_cast<PumpId>(a.target), cal);
       pumpSaved_[a.target] = true;
-      calBook_.clearPump(a.target);
-      Serial.printf("[reactor] bomba %s: flow = %.4f*duty %+.4f, min %.2f\n",
-                    panel_json::pumpName(a.target), cal.a(), cal.b(), cal.minDuty());
+      Serial.printf("[reactor] bomba %s: %.0f mL en %.0f s = %.3f L/min\n",
+                    panel_json::pumpName(a.target), a.value, a.seconds, cal.flowLpm());
       return true;
     }
 
-    case CommandType::PumpCalClear:
-      if (a.target >= CalibrationBook::kPumps) return false;
-      calBook_.clearPump(a.target);
+    case CommandType::PumpCalClear: {
+      Pump* p = pumpById(a.target);
+      if (p == nullptr) return false;
+      p->setCalibration(defaultPumpCal());
+      settings_.clearPump(static_cast<PumpId>(a.target));
+      pumpSaved_[a.target] = false;
       return true;
+    }
 
     case CommandType::PhCalCapture: {
       const float v = ph_.volts();
@@ -157,16 +136,6 @@ bool ReactorApp::applyConfig(const Command& cmd) {
       calBook_.clearPh();
       return true;
 
-    case CommandType::TempAssign:
-#if defined(SIMULATION) || !REACTOR_TEMPERATURE
-      return false;  // sin temperatura, o sondas simuladas sin dirección
-#else
-      if (a.target >= kTempRoleCount) return false;
-      if (!tempArray_.assign(static_cast<TempRole>(a.target), a.address)) return false;
-      settings_.saveTempRole(a.target, a.address);
-      return true;
-#endif
-
     default:
       return false;
   }
@@ -174,10 +143,7 @@ bool ReactorApp::applyConfig(const Command& cmd) {
 
 void ReactorApp::update() {
   const uint32_t now = millis();
-  if (controlTimer_.due(now)) {
-    controls_.update(now);
-    controller_.update(now);
-  }
+  if (controlTimer_.due(now)) controller_.update(now);
   if (sensorTimer_.due(now)) updateSensors(now);
   if (sampleTimer_.due(now)) everySecond(now);
   if (calTimer_.due(now) || calDirty_) broadcastCalibration();
@@ -187,19 +153,14 @@ void ReactorApp::update() {
 void ReactorApp::updateSensors(uint32_t nowMs) {
   pumpA_.update(nowMs);
   pumpB_.update(nowMs);
-  airPump_.update(nowMs);
 #ifdef SIMULATION
   sim_.update(nowMs);
 #else
 #if REACTOR_TEMPERATURE
-  tempArray_.update(nowMs);
+  dht_.update(nowMs);
 #endif
   phSensor_.update(nowMs);
-  highLevel_.update(nowMs);
-  rail_.update(nowMs);
 #endif
-  if (co2Sensor_ != nullptr) co2Sensor_->update(nowMs);
-  if (co2Estimator_ != nullptr) co2Estimator_->update(nowMs);
 }
 
 Sample ReactorApp::buildSample(uint32_t nowMs) const {
@@ -210,14 +171,6 @@ Sample ReactorApp::buildSample(uint32_t nowMs) const {
   s.tReactorC = temps_.tempC(TempRole::Reactor);
   s.tFeedAC = temps_.tempC(TempRole::FeedA);
   s.tFeedBC = temps_.tempC(TempRole::FeedB);
-  s.co2Pct = (co2Sensor_ != nullptr && co2Sensor_->healthy()) ? co2Sensor_->concentrationPct() : NAN;
-  if (co2Estimator_ != nullptr) {
-    s.co2RateMlMin = co2Estimator_->valid() ? co2Estimator_->rateMlMin() : NAN;
-    s.co2CumulativeMl = co2Estimator_->cumulativeMl();
-  } else {
-    s.co2RateMlMin = NAN;
-    s.co2CumulativeMl = NAN;
-  }
   s.flowALpm = pumpA_.flowLpm();
   s.flowBLpm = pumpB_.flowLpm();
   s.state = static_cast<uint8_t>(controller_.state());
@@ -226,15 +179,14 @@ Sample ReactorApp::buildSample(uint32_t nowMs) const {
 }
 
 void ReactorApp::publishSnapshot() {
-  web_.setSnapshot(controller_.recipe(), controller_.flowLimits(), logger_.currentPath());
+  web_.setSnapshot(controller_.recipe(), controller_.pumpFlows(), logger_.currentPath());
 }
 
 void ReactorApp::everySecond(uint32_t nowMs) {
-  // Corrida nueva: CSV nuevo y acumulado de CO2 a cero.
+  // Corrida nueva: CSV nuevo.
   if (controller_.runId() != lastRunId_) {
     lastRunId_ = controller_.runId();
     runNumber_ = settings_.nextRunNumber();
-    if (co2Estimator_ != nullptr) co2Estimator_->reset();
     if (fsOk_) logger_.startRun(runNumber_);
   }
 
@@ -252,7 +204,7 @@ void ReactorApp::everySecond(uint32_t nowMs) {
     sim_.setFeeds(lastRecipe_.citricM, lastRecipe_.bicarbonateM);
 #endif
   }
-  publishSnapshot();  // receta, límites de caudal (cambian al calibrar) y ruta del CSV
+  publishSnapshot();  // receta, caudales calibrados y ruta del CSV
 
   const State st = controller_.state();
   if (st != lastState_) {
@@ -272,27 +224,27 @@ void ReactorApp::everySecond(uint32_t nowMs) {
   v.pumpedMs = controller_.pumpedMs();
   v.remainingMs = controller_.remainingMs();
   v.logging = logging;
-  v.active = controller_.activeFaults();
+  v.active = controller_.blockingFaults();
+  v.testMode = controller_.testMode();
   v.latched = controller_.latchedFaults();
   v.reject = controller_.lastReject();
   v.recipeError = controller_.lastRecipeError();
-  v.co2Available = co2Estimator_ != nullptr;
   v.temperature = features::kTemperature;
-  v.pumpsCalibrated = pumpSaved_[0] && pumpSaved_[1];
+  v.valveOpen = outletValve_.isOpen();
+  v.stirrerOn = stirrer_.isOn();
+  v.pumpsCalibrated = pumpA_.calibration().valid() && pumpB_.calibration().valid() &&
+                      pumpSaved_[0] && pumpSaved_[1];
   v.phCalibrated = ph_.calibration().valid();
   v.phVolts = ph_.volts();
-  v.limits = controller_.flowLimits();
   v.calPump = controller_.calibrationTarget();
-  v.calDuty = controller_.calibrationDuty();
+  v.calSeconds = controller_.calibrationSeconds();
   v.calRemainingMs = controller_.calibrationRemainingMs(nowMs);
 #ifdef SIMULATION
   v.simulation = true;
-  v.railVolts = NAN;
   v.simFaults = sim_.faults();
   v.simBuffer = sim_.probeBuffer();
 #else
   v.simulation = false;
-  v.railVolts = rail_.volts();
   v.simFaults = 0;
   v.simBuffer = NAN;
 #endif
@@ -305,25 +257,12 @@ void ReactorApp::broadcastCalibration(int32_t clientId) {
   calDirty_ = false;
   CalView v{};
   v.book = &calBook_;
-  for (uint8_t id = 0; id < CalibrationBook::kPumps; ++id) {
+  for (uint8_t id = 0; id < kPumpCount; ++id) {
     v.pumps[id] = pumpById(id)->calibration();
     v.pumpSaved[id] = pumpSaved_[id];
   }
-  v.airPresent = true;
   v.ph = ph_.calibration();
   v.phSaved = phSaved_;
-
-  ProbeView probes[4] = {};
-  size_t n = 0;
-#if !defined(SIMULATION) && REACTOR_TEMPERATURE
-  for (uint8_t i = 0; i < tempArray_.probeCount() && n < 4; ++i, ++n) {
-    memcpy(probes[n].address, tempArray_.address(i), 8);
-    probes[n].tempC = tempArray_.probeTempC(i);
-    probes[n].role = tempArray_.roleOf(i);
-  }
-#endif
-  v.probes = probes;
-  v.probeCount = n;
 
   const size_t len = panel_json::calibration(json_, sizeof json_, v);
   if (clientId < 0) web_.broadcast(json_, len);

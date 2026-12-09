@@ -17,12 +17,10 @@ namespace {
 // Campos ausentes conservan el valor de `base`.
 Recipe recipeFromJson(JsonVariantConst j, const Recipe& base) {
   Recipe r = base;
-  r.pumpFlowLpm = j["pumpFlowLpm"] | r.pumpFlowLpm;
   r.durationS = j["durationS"] | r.durationS;
   r.citricM = j["citricM"] | r.citricM;
   r.bicarbonateM = j["bicarbonateM"] | r.bicarbonateM;
   r.bottleCapacityL = j["bottleCapacityL"] | r.bottleCapacityL;
-  r.sweepAirLpm = j["sweepAirLpm"] | r.sweepAirLpm;
   return r;
 }
 
@@ -69,8 +67,8 @@ void WebPanel::addJsonRoute(const char* uri, ArJsonRequestHandlerFunction fn) {
 void WebPanel::setupRoutes() {
   server_.on("/api/recipe", HTTP_GET, [this](AsyncWebServerRequest* req) {
     const Snapshot s = snapshot();
-    const size_t n = panel_json::recipeAndPlan(gReplyBuf, sizeof gReplyBuf, s.recipe,
-                                               reactorVolumeL_, s.limits);
+    const size_t n = panel_json::recipeAndPlan(gReplyBuf, sizeof gReplyBuf, s.recipe, s.flows,
+                                               reactorVolumeL_);
     if (n == 0) return req->send(500, "text/plain", "json overflow");
     req->send(200, "application/json", gReplyBuf);
   });
@@ -81,12 +79,12 @@ void WebPanel::setupRoutes() {
     pushCommand(req, Command::setRecipe(recipeFromJson(json, snapshot().recipe)));
   });
 
-  // Calcula consumo/efluente/CO2 de una receta candidata SIN aplicarla.
+  // Calcula consumo/efluente/estequiometría de una receta candidata SIN aplicarla.
   addJsonRoute("/api/recipe/preview", [this](AsyncWebServerRequest* req, JsonVariant& json) {
     const Snapshot s = snapshot();
     const Recipe r = recipeFromJson(json, s.recipe);
     const size_t n =
-        panel_json::recipeAndPlan(gReplyBuf, sizeof gReplyBuf, r, reactorVolumeL_, s.limits);
+        panel_json::recipeAndPlan(gReplyBuf, sizeof gReplyBuf, r, s.flows, reactorVolumeL_);
     if (n == 0) return req->send(500, "text/plain", "json overflow");
     req->send(200, "application/json", gReplyBuf);
   });
@@ -99,6 +97,12 @@ void WebPanel::setupRoutes() {
   });
   server_.on("/api/cmd/reset", HTTP_POST, [this](AsyncWebServerRequest* req) {
     pushCommand(req, Command::of(CommandType::Reset));
+  });
+  // {"on":true} modo prueba: corre sin vigilar el pH (solo en espera; se apaga al reiniciar).
+  addJsonRoute("/api/cmd/testmode", [this](AsyncWebServerRequest* req, JsonVariant& json) {
+    CalArgs a;
+    a.value = (json["on"] | false) ? 1.0f : 0.0f;
+    pushCommand(req, Command::withCal(CommandType::SetTestMode, a));
   });
 
   // Corrida actual (o la última).
@@ -138,36 +142,26 @@ void WebPanel::setupRoutes() {
 }
 
 void WebPanel::setupCalibrationRoutes() {
-  // Correr una bomba a duty fijo N segundos (el usuario recoge el líquido).
+  // Calibración simple: encender una bomba N segundos (el usuario recoge el líquido).
   addJsonRoute("/api/cal/pump/run", [this](AsyncWebServerRequest* req, JsonVariant& json) {
     const int id = panel_json::pumpIdFromName(json["pump"] | "");
     if (id < 0) return badRequest(req, "bomba invalida");
     CalArgs a;
     a.target = static_cast<uint8_t>(id);
-    a.duty = (json["dutyPct"] | 0.0f) / 100.0f;
     a.seconds = json["seconds"] | 60.0f;
     pushCommand(req, Command::withCal(CommandType::CalibratePump, a));
   });
 
-  // Registrar los mL recogidos de una corrida de calibración.
-  addJsonRoute("/api/cal/pump/point", [this](AsyncWebServerRequest* req, JsonVariant& json) {
-    const int id = panel_json::pumpIdFromName(json["pump"] | "");
-    if (id < 0) return badRequest(req, "bomba invalida");
-    CalArgs a;
-    a.target = static_cast<uint8_t>(id);
-    a.duty = (json["dutyPct"] | 0.0f) / 100.0f;
-    a.seconds = json["seconds"] | 0.0f;
-    a.value = json["ml"] | -1.0f;
-    pushCommand(req, Command::withCal(CommandType::PumpCalPoint, a));
-  });
-
+  // Guardar el caudal de una bomba: mL recogidos en N segundos (con el panel o medido a mano).
   addJsonRoute("/api/cal/pump/save", [this](AsyncWebServerRequest* req, JsonVariant& json) {
     const int id = panel_json::pumpIdFromName(json["pump"] | "");
     if (id < 0) return badRequest(req, "bomba invalida");
     CalArgs a;
     a.target = static_cast<uint8_t>(id);
-    a.duty = (json["minDutyPct"] | 0.0f) / 100.0f;
-    pushCommand(req, Command::withCal(CommandType::PumpCalSave, a));
+    a.seconds = json["seconds"] | 0.0f;
+    a.value = json["ml"] | -1.0f;
+    if (!(a.seconds > 0.0f) || !(a.value > 0.0f)) return badRequest(req, "mL o segundos invalidos");
+    pushCommand(req, Command::withCal(CommandType::PumpCalSet, a));
   });
 
   addJsonRoute("/api/cal/pump/clear", [this](AsyncWebServerRequest* req, JsonVariant& json) {
@@ -191,27 +185,14 @@ void WebPanel::setupCalibrationRoutes() {
   server_.on("/api/cal/ph/clear", HTTP_POST, [this](AsyncWebServerRequest* req) {
     pushCommand(req, Command::of(CommandType::PhCalClear));
   });
-
-  // Sondas de temperatura: asignar un rol a una dirección OneWire.
-  addJsonRoute("/api/cal/temp", [this](AsyncWebServerRequest* req, JsonVariant& json) {
-    const int role = panel_json::tempRoleFromName(json["role"] | "");
-    CalArgs a;
-    if (role < 0) return badRequest(req, "rol invalido");
-    if (!panel_json::parseAddress(json["addr"] | "", a.address))
-      return badRequest(req, "direccion invalida");
-    a.target = static_cast<uint8_t>(role);
-    pushCommand(req, Command::withCal(CommandType::TempAssign, a));
-  });
 }
 
 void WebPanel::setupSimRoutes() {
-  // {"fault":"highLevel"|"railLost"|"phDead","on":true}
+  // {"fault":"phDead","on":true}
   addJsonRoute("/api/sim/fault", [this](AsyncWebServerRequest* req, JsonVariant& json) {
     const char* name = json["fault"] | "";
     SimFault f;
-    if (std::strcmp(name, "highLevel") == 0) f = SimFault::HighLevel;
-    else if (std::strcmp(name, "railLost") == 0) f = SimFault::RailLost;
-    else if (std::strcmp(name, "phDead") == 0) f = SimFault::PhDead;
+    if (std::strcmp(name, "phDead") == 0) f = SimFault::PhDead;
     else return badRequest(req, "falla invalida");
     sim_->setFault(f, json["on"] | false);
     req->send(200, "application/json", "{\"ok\":true}");
@@ -236,10 +217,10 @@ WebPanel::Snapshot WebPanel::snapshot() {
   return s;
 }
 
-void WebPanel::setSnapshot(const Recipe& r, const FlowLimits& limits, const char* csvPath) {
+void WebPanel::setSnapshot(const Recipe& r, const PumpFlows& flows, const char* csvPath) {
   portENTER_CRITICAL(&mux_);
   snap_.recipe = r;
-  snap_.limits = limits;
+  snap_.flows = flows;
   std::strncpy(snap_.csvPath, csvPath ? csvPath : "", sizeof snap_.csvPath - 1);
   snap_.csvPath[sizeof snap_.csvPath - 1] = '\0';
   portEXIT_CRITICAL(&mux_);

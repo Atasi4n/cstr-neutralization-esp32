@@ -1,5 +1,5 @@
 #pragma once
-// Comandos que la web y los botones físicos empujan a la MISMA cola.
+// Comandos que el panel web empuja a la cola (no hay botones físicos en el montaje real).
 // Nadie fuera de ReactorController mueve actuadores.
 #include <cstdint>
 
@@ -10,25 +10,22 @@ enum class CommandType : uint8_t {
   PauseStop,     // Running -> Paused, Paused -> Stopped, Calibrating -> Idle (abortar)
   Reset,         // Stopped/Fault -> Idle (operador vació y rellenó)
   SetRecipe,     // solo en Idle
-  CalibratePump, // Idle -> Calibrating: una bomba a duty fijo durante cal.seconds
+  CalibratePump, // Idle -> Calibrating: una bomba encendida durante cal.seconds
+  SetTestMode,   // solo en Idle. cal.value != 0: modo prueba (corre sin vigilar el pH)
 
   // Configuración (solo en Idle). El controlador las reenvía a su ConfigHandler.
-  PumpCalPoint,  // cal.target, cal.duty, cal.seconds, cal.value = mL recogidos
-  PumpCalSave,   // cal.target, cal.duty = duty mínimo de arranque
-  PumpCalClear,  // cal.target
+  PumpCalSet,    // cal.target, cal.seconds, cal.value = mL recogidos -> caudal de la bomba
+  PumpCalClear,  // cal.target: olvidar el caudal (queda sin calibrar)
   PhCalCapture,  // cal.value = pH del buffer
   PhCalSave,
   PhCalClear,
-  TempAssign,    // cal.target = TempRole, cal.address = dirección OneWire
 };
 
 // Argumentos de calibración/configuración.
 struct CalArgs {
-  uint8_t target = 0;  // PumpId (0 A, 1 B, 2 aire) o TempRole
-  float duty = 0.0f;
+  uint8_t target = 0;  // PumpId (0 A, 1 B)
   float seconds = 0.0f;
   float value = 0.0f;
-  uint8_t address[8] = {};
 };
 
 // Tipo trivialmente copiable: viaja por valor en un xQueue de FreeRTOS.
@@ -55,7 +52,7 @@ struct Command {
     return c;
   }
 
-  bool isConfig() const { return type >= CommandType::PumpCalPoint; }
+  bool isConfig() const { return type >= CommandType::PumpCalSet; }
 };
 
 class CommandSource {

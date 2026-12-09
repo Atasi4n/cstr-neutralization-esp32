@@ -1,4 +1,4 @@
-// Pruebas de Debouncer, JsonWriter, mensajes del panel y del modelo SimulatedReactor.
+// Pruebas de JsonWriter, mensajes del panel y del modelo SimulatedReactor.
 #include <unity.h>
 
 #include <cmath>
@@ -6,27 +6,13 @@
 
 #include "../fakes/Fakes.h"
 #include "comm/PanelJson.h"
-#include "core/SweepEstimator.h"
 #include "sim/SimulatedReactor.h"
-#include "util/Debouncer.h"
 #include "util/JsonWriter.h"
 
 void setUp() {}
 void tearDown() {}
 
 static bool contains(const char* hay, const char* needle) { return std::strstr(hay, needle) != nullptr; }
-
-// ── Debouncer ────────────────────────────────────────────────
-void test_debouncer_ignores_bounces() {
-  Debouncer d(50, false);
-  TEST_ASSERT_FALSE(d.update(true, 0));
-  TEST_ASSERT_FALSE(d.update(false, 10));  // rebote
-  TEST_ASSERT_FALSE(d.update(true, 20));
-  TEST_ASSERT_FALSE(d.update(true, 60));   // 40 ms estable: todavía no
-  TEST_ASSERT_TRUE(d.update(true, 70));    // 50 ms estable
-  TEST_ASSERT_TRUE(d.state());
-  TEST_ASSERT_FALSE(d.update(true, 200));  // sin cambio, sin flanco
-}
 
 // ── JsonWriter ───────────────────────────────────────────────
 void test_json_writer_basic_nan_and_escape() {
@@ -60,32 +46,50 @@ void test_status_json() {
   v.runId = 3;
   v.state = State::Running;
   v.pumpedMs = 12345;
-  v.active.set(Fault::HighLevel);
+  v.active.set(Fault::PhStale);
+  v.active.set(Fault::PhNotCalibrated);
+  v.testMode = true;
   v.sample.ph = 6.3f;
-  v.sample.co2Pct = NAN;
+  v.sample.tReactorC = NAN;
   v.phVolts = NAN;
-  v.railVolts = 12.1f;
+  v.valveOpen = true;
+  v.stirrerOn = true;
   char buf[2048];
   const size_t n = panel_json::status(buf, sizeof buf, v);
   TEST_ASSERT_TRUE(n > 0);
   TEST_ASSERT_EQUAL(std::strlen(buf), n);
   TEST_ASSERT_TRUE(contains(buf, "\"state\":\"running\""));
   TEST_ASSERT_TRUE(contains(buf, "\"pumpedS\":12.3"));
-  TEST_ASSERT_TRUE(contains(buf, "\"faults\":[\"nivel alto\"]"));
+  TEST_ASSERT_TRUE(contains(buf, "\"faults\":[\"pH sin calibrar\",\"pH sin lectura\"]"));
+  TEST_ASSERT_TRUE(contains(buf, "\"testMode\":true"));
   TEST_ASSERT_TRUE(contains(buf, "\"ph\":6.300"));
-  TEST_ASSERT_TRUE(contains(buf, "\"co2Pct\":null"));
+  TEST_ASSERT_TRUE(contains(buf, "\"valve\":true"));
+  TEST_ASSERT_TRUE(contains(buf, "\"stirrer\":true"));
+  TEST_ASSERT_TRUE(contains(buf, "\"tR\":null"));
+  TEST_ASSERT_FALSE(contains(buf, "co2"));
+  TEST_ASSERT_FALSE(contains(buf, "simCtl"));  // build real: nada de simulación
 }
 
 void test_recipe_and_plan_json() {
-  Recipe r;  // 0.25 L/min, 30 min
+  Recipe r;  // 30 min
+  PumpFlows f;
+  f.aLpm = 0.25f;
+  f.bLpm = 0.25f;
   char buf[1024];
-  TEST_ASSERT_TRUE(panel_json::recipeAndPlan(buf, sizeof buf, r, 2.5f) > 0);
+  TEST_ASSERT_TRUE(panel_json::recipeAndPlan(buf, sizeof buf, r, f, 2.5f) > 0);
   TEST_ASSERT_TRUE(contains(buf, "\"effluentL\":15.000"));
   TEST_ASSERT_TRUE(contains(buf, "\"tauMin\":5.00"));
+  TEST_ASSERT_TRUE(contains(buf, "\"stoichRatio\":1.000"));
   TEST_ASSERT_TRUE(contains(buf, "\"valid\":true"));
   r.durationS = 3600;  // 30 L > 17.1 L
-  TEST_ASSERT_TRUE(panel_json::recipeAndPlan(buf, sizeof buf, r, 2.5f) > 0);
-  TEST_ASSERT_TRUE(contains(buf, "\"valid\":false"));
+  TEST_ASSERT_TRUE(panel_json::recipeAndPlan(buf, sizeof buf, r, f, 2.5f) > 0);
+  TEST_ASSERT_TRUE(contains(buf, "\"valid\":false,\"applicable\":false"));
+  // Sin calibrar: no se puede iniciar, pero sí guardar la receta.
+  r.durationS = 1800;
+  f.bLpm = 0.0f;
+  TEST_ASSERT_TRUE(panel_json::recipeAndPlan(buf, sizeof buf, r, f, 2.5f) > 0);
+  TEST_ASSERT_TRUE(contains(buf, "\"error\":\"bombas sin calibrar\""));
+  TEST_ASSERT_TRUE(contains(buf, "\"valid\":false,\"applicable\":true"));
 }
 
 static Sample gSamples[100];
@@ -94,16 +98,15 @@ static const Sample& sampleAt(const void*, size_t i) { return gSamples[i]; }
 void test_history_chunks_fit_buffer() {
   for (size_t i = 0; i < 100; ++i) {
     gSamples[i] = Sample{};
-    gSamples[i].tMs = 1000u * i;
+    gSamples[i].tMs = 100000u * i;
+    gSamples[i].pumpedMs = 100000u * i;
     gSamples[i].ph = 6.3f;
     gSamples[i].tReactorC = 24.8f;
-    gSamples[i].co2RateMlMin = 1234.5f;
-    gSamples[i].co2CumulativeMl = 99999.9f;
   }
   char buf[2048];
-  const size_t n = panel_json::historyChunk(buf, sizeof buf, 1, sampleAt, nullptr, 10, 30, false);
-  TEST_ASSERT_TRUE(n > 0);  // el tamaño de bloque del firmware (30) cabe en 2 KB
-  TEST_ASSERT_TRUE(contains(buf, "\"samples\":[[10.0,"));
+  const size_t n = panel_json::historyChunk(buf, sizeof buf, 1, sampleAt, nullptr, 50, 40, false);
+  TEST_ASSERT_TRUE(n > 0);  // el tamaño de bloque del firmware (40) cabe en 2 KB
+  TEST_ASSERT_TRUE(contains(buf, "\"samples\":[[5000.0,5000.0,6.300,24.80]"));
   const size_t empty = panel_json::historyChunk(buf, sizeof buf, 1, sampleAt, nullptr, 0, 0, true);
   TEST_ASSERT_TRUE(empty > 0);
   TEST_ASSERT_TRUE(contains(buf, "\"samples\":[]"));
@@ -111,17 +114,16 @@ void test_history_chunks_fit_buffer() {
 
 // ── Simulación ───────────────────────────────────────────────
 struct SimRig {
-  FakeFlow a, b, air;
-  FakePower stirrer;
-  SimulatedReactor sim{a, b, stirrer, &air};
-  SweepEstimator est{sim.co2(), air};
+  FakePump a{0.25f}, b{0.25f};
+  FakeValve valve;
+  SimulatedReactor sim{a, b, valve};
   uint32_t now = 0;
+  SimRig() { valve.open(); }
   void run(float minutes) {
     const uint32_t steps = static_cast<uint32_t>(minutes * 600.0f);  // pasos de 100 ms
     for (uint32_t i = 0; i < steps; ++i) {
       now += 100;
       sim.update(now);
-      est.update(now);
     }
   }
 };
@@ -130,90 +132,73 @@ void test_sim_starts_as_distilled_water() {
   SimRig r;
   r.run(1.0f);
   TEST_ASSERT_FLOAT_WITHIN(0.2f, 5.8f, r.sim.truePh());
-  TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, r.sim.headspaceCo2Fraction());
 }
 
 void test_sim_equivalence_steady_state() {
   SimRig r;
-  r.a.setFlowLpm(0.25f);
-  r.b.setFlowLpm(0.25f);
-  r.air.setFlowLpm(1.0f);
-  r.stirrer.setPower(0.6f);
+  r.a.start();
+  r.b.start();
   r.run(30.0f);  // 6 τ
   TEST_ASSERT_FLOAT_WITHIN(0.2f, 6.3f, r.sim.truePh());
-  // Liberado < generado teórico (927 mL/min): parte sale disuelto.
-  TEST_ASSERT_TRUE(r.sim.releaseMlMin() > 300.0f);
-  TEST_ASSERT_TRUE(r.sim.releaseMlMin() < 927.0f);
-  // El estimador de barrido recupera lo liberado a partir del % medido.
-  TEST_ASSERT_FLOAT_WITHIN(0.1f * r.sim.releaseMlMin(), r.sim.releaseMlMin(), r.est.rateMlMin());
-  TEST_ASSERT_TRUE(r.est.cumulativeMl() > 0.0f);
 }
 
 void test_sim_acid_and_base_excess() {
   SimRig acid;
-  acid.a.setFlowLpm(0.25f);
+  acid.a.start();
   acid.run(30.0f);
   TEST_ASSERT_FLOAT_WITHIN(0.3f, 2.4f, acid.sim.truePh());
 
   SimRig base;
-  base.b.setFlowLpm(0.25f);
+  base.b.start();
   base.run(30.0f);
   TEST_ASSERT_FLOAT_WITHIN(0.3f, 8.2f, base.sim.truePh());
 }
 
+void test_sim_no_feed_with_valve_closed() {
+  SimRig r;
+  r.valve.close();  // calibrando: la bomba descarga en una probeta
+  r.a.start();
+  r.run(10.0f);
+  TEST_ASSERT_FLOAT_WITHIN(0.2f, 5.8f, r.sim.truePh());
+}
+
 // ── Calibración en el panel ─────────────────────────────────
-void test_address_roundtrip_and_names() {
-  uint8_t a[8];
-  TEST_ASSERT_TRUE(panel_json::parseAddress("28FF4a0001020304", a));
-  TEST_ASSERT_EQUAL_HEX8(0x28, a[0]);
-  TEST_ASSERT_EQUAL_HEX8(0x4a, a[2]);
-  char out[17];
-  panel_json::formatAddress(a, out);
-  TEST_ASSERT_EQUAL_STRING("28ff4a0001020304", out);
-  TEST_ASSERT_FALSE(panel_json::parseAddress("28ff", a));
-  TEST_ASSERT_FALSE(panel_json::parseAddress("zzff4a0001020304", a));
-  TEST_ASSERT_EQUAL(2, panel_json::pumpIdFromName("air"));
+void test_pump_names() {
+  TEST_ASSERT_EQUAL(0, panel_json::pumpIdFromName("A"));
+  TEST_ASSERT_EQUAL(1, panel_json::pumpIdFromName("B"));
+  TEST_ASSERT_EQUAL(-1, panel_json::pumpIdFromName("air"));  // ya no hay bomba de aire
   TEST_ASSERT_EQUAL(-1, panel_json::pumpIdFromName("C"));
-  TEST_ASSERT_EQUAL(1, panel_json::tempRoleFromName("feedA"));
 }
 
 void test_calibration_json() {
   CalibrationBook book;
-  book.addPumpPoint(0, 0.5f, 60, 250);
   book.addPhPoint(7.0f, 2.5f, 25.0f);
-  ProbeView probes[2] = {{{0x28, 1, 2, 3, 4, 5, 6, 7}, 24.5f, 0}, {{0x28, 9, 9, 9, 9, 9, 9, 9}, NAN, -1}};
   CalView v{};
   v.book = &book;
-  v.pumps[0] = PumpCalibration(0.5f, 0.0f, 0.15f);
+  v.pumps[0] = PumpCalibration(0.25f);
   v.pumpSaved[0] = true;
-  v.airPresent = true;
   v.ph = SimulatedReactor::idealCalibration();
-  v.probes = probes;
-  v.probeCount = 2;
-  char buf[2560];
+  char buf[2048];
   TEST_ASSERT_TRUE(panel_json::calibration(buf, sizeof buf, v) > 0);
-  TEST_ASSERT_TRUE(contains(buf, "\"id\":\"A\",\"saved\":true"));
-  TEST_ASSERT_TRUE(contains(buf, "\"points\":[[0.500,0.2500]]"));
-  TEST_ASSERT_TRUE(contains(buf, "\"maxLpm\":0.500"));
-  TEST_ASSERT_TRUE(contains(buf, "\"id\":\"air\""));
+  TEST_ASSERT_TRUE(contains(buf, "{\"id\":\"A\",\"saved\":true,\"lpm\":0.2500}"));
+  TEST_ASSERT_TRUE(contains(buf, "{\"id\":\"B\",\"saved\":false,\"lpm\":0.0000}"));
   TEST_ASSERT_TRUE(contains(buf, "\"ph\":{\"valid\":true"));
-  TEST_ASSERT_TRUE(contains(buf, "\"addr\":\"2801020304050607\",\"t\":24.50,\"role\":\"reactor\""));
-  TEST_ASSERT_TRUE(contains(buf, "\"t\":null,\"role\":null"));
+  TEST_ASSERT_TRUE(contains(buf, "\"points\":[[7.00,2.5000,25.0]]"));
 }
 
 void test_status_json_calibrating_and_sim() {
   StatusView v{};
   v.state = State::Calibrating;
   v.calPump = 1;
-  v.calDuty = 0.6f;
+  v.calSeconds = 60.0f;
   v.calRemainingMs = 42000;
   v.simulation = true;
-  v.simFaults = static_cast<uint8_t>(SimFault::RailLost);
+  v.simFaults = static_cast<uint8_t>(SimFault::PhDead);
   v.simBuffer = NAN;
   char buf[2048];
   TEST_ASSERT_TRUE(panel_json::status(buf, sizeof buf, v) > 0);
-  TEST_ASSERT_TRUE(contains(buf, "\"cal\":{\"pump\":\"B\",\"duty\":0.600,\"remainingS\":42.0}"));
-  TEST_ASSERT_TRUE(contains(buf, "\"railLost\":true"));
+  TEST_ASSERT_TRUE(contains(buf, "\"cal\":{\"pump\":\"B\",\"seconds\":60.0,\"remainingS\":42.0}"));
+  TEST_ASSERT_TRUE(contains(buf, "\"phDead\":true"));
   TEST_ASSERT_TRUE(contains(buf, "\"buffer\":null"));
 }
 
@@ -239,29 +224,13 @@ void test_sim_ph_goes_through_calibration_and_buffer() {
   r.sim.setFault(SimFault::PhDead, true);
   TEST_ASSERT_FALSE(ph.healthy());
   TEST_ASSERT_TRUE(std::isnan(ph.volts()));
-}
-
-void test_sim_fault_inputs() {
-  SimRig r;
-  TEST_ASSERT_FALSE(r.sim.highLevel().active());
-  TEST_ASSERT_TRUE(r.sim.railPresent().active());
-  r.sim.setFault(SimFault::HighLevel, true);
-  r.sim.setFault(SimFault::RailLost, true);
-  TEST_ASSERT_TRUE(r.sim.highLevel().active());
-  TEST_ASSERT_FALSE(r.sim.railPresent().active());
-  r.sim.setFault(SimFault::HighLevel, false);
-  TEST_ASSERT_FALSE(r.sim.highLevel().active());
-  TEST_ASSERT_EQUAL_HEX8(static_cast<uint8_t>(SimFault::RailLost), r.sim.faults());
+  TEST_ASSERT_EQUAL_HEX8(static_cast<uint8_t>(SimFault::PhDead), r.sim.faults());
+  r.sim.setFault(SimFault::PhDead, false);
+  TEST_ASSERT_TRUE(ph.healthy());
 }
 
 int main() {
   UNITY_BEGIN();
-  RUN_TEST(test_address_roundtrip_and_names);
-  RUN_TEST(test_calibration_json);
-  RUN_TEST(test_status_json_calibrating_and_sim);
-  RUN_TEST(test_sim_ph_goes_through_calibration_and_buffer);
-  RUN_TEST(test_sim_fault_inputs);
-  RUN_TEST(test_debouncer_ignores_bounces);
   RUN_TEST(test_json_writer_basic_nan_and_escape);
   RUN_TEST(test_json_writer_overflow_reports_not_ok);
   RUN_TEST(test_status_json);
@@ -270,5 +239,10 @@ int main() {
   RUN_TEST(test_sim_starts_as_distilled_water);
   RUN_TEST(test_sim_equivalence_steady_state);
   RUN_TEST(test_sim_acid_and_base_excess);
+  RUN_TEST(test_sim_no_feed_with_valve_closed);
+  RUN_TEST(test_pump_names);
+  RUN_TEST(test_calibration_json);
+  RUN_TEST(test_status_json_calibrating_and_sim);
+  RUN_TEST(test_sim_ph_goes_through_calibration_and_buffer);
   return UNITY_END();
 }
