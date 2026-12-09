@@ -2,57 +2,51 @@
 
 Firmware para un **reactor químico continuo de tanque agitado (CSTR)** que neutraliza ácido cítrico con
 bicarbonato de sodio. Usa col morada como indicador de color. Corre en un **ESP32** (C++ / Arduino,
-PlatformIO) y sirve un **panel web** propio por Wi-Fi para operar el reactor, ver el pH y el CO₂ en tiempo
-real, calibrar los sensores y descargar los datos de cada corrida.
+PlatformIO) y sirve un **panel web** propio por Wi-Fi para operar el reactor, ver el pH en tiempo real,
+calibrar las bombas y el pH, y descargar los datos de cada corrida.
 
 ```
 C₆H₈O₇ + 3 NaHCO₃ → Na₃C₆H₅O₇ + 3 H₂O + 3 CO₂
 ```
 
-> **Estado:** el firmware compila y las 62 pruebas de la lógica pasan. El panel está probado
-> contra un servidor simulado. **Todavía no se probó en un ESP32 real**, y faltan definir algunos componentes
-> (ver [docs/pendientes-implementacion.md](docs/pendientes-implementacion.md)).
-
-> **Implementación de módulo de reles pendiente.** Hoy las salidas de las bombas generan PWM a
-> 20 kHz con "apagado = nivel bajo". Con un módulo de relés activo en bajo, **las bombas arrancarían al
-> encender el ESP32**. Antes hay que implementar el driver de relés; ver
-> [docs/interfaz-electronica.md](docs/interfaz-electronica.md#5-módulo-de-relés).
+> **Estado:** el firmware está adaptado al **montaje real** (relés individuales, pH por el ADC interno,
+> DHT11), compila y las 64 pruebas de la lógica pasan. El panel está probado contra un servidor simulado.
+> **Todavía no se probó en un ESP32 real** (ver [docs/pendientes-implementacion.md](docs/pendientes-implementacion.md)).
 
 ---
 
 ## Qué hace
 
-- **Dos bombas** (A = ácido cítrico + indicador, B = bicarbonato) con el mismo caudal, **agitación** y
-  **rebose pasivo** hacia un botellón abierto.
-- Mide el **pH** y el **CO₂ liberado** (sensor NDIR en %; el modelo
-  aún no se eligió).
+- **Dos bombas de velocidad fija** por relé (A = ácido cítrico + indicador, B = bicarbonato), **agitador**
+  por relé y salida de líquido por una **válvula solenoide** (abierta solo en marcha) en serie con una
+  **llave de paso manual**, hacia un botellón abierto.
+- Mide el **pH** (módulo PH-4502C por el ADC interno del ESP32) y la **temperatura** (DHT11, ±2 °C).
+- **Calibración simple de bombas**: se enciende una bomba N segundos, se miden los mL recogidos y queda
+  su caudal. Si A y B no dan lo mismo, el panel muestra la relación estequiométrica resultante.
 - **Máquina de estados**: En espera → En marcha ⇄ En pausa → Detenido, más Falla y Calibrando. La duración
-  de la corrida cuenta **tiempo de bombeo**, así que las pausas no alteran la relación tiempo/caudal.
-- **Seguridad**: flotador de nivel alto, pérdida de los 12 V de actuadores, sensores sin lectura válida y
-  botellón lleno. Ante una falla se apaga todo de inmediato.
-- **Controles** físicos (Inicio y Pausa/Stop) y en la web, que pasan por la **misma** cola de comandos.
-- **Panel web** en modo Access Point, sin internet:
-  - gráfico de pH y CO₂ en función del tiempo;
-  - receta con cálculo previo de consumo de reactivos, efluente y CO₂ teórico, y bloqueo si no cabe en el
-    botellón;
+  de la corrida cuenta **tiempo de bombeo**, así que las pausas no la alteran.
+- **Seguridad**: pH sin calibrar o sin lectura válida, y botellón lleno. Un **modo prueba** permite correr sin
+  pH para probar bombas, válvula y agitador. Ante una falla se apaga todo de inmediato. No hay
+  flotador, detección de 12 V ni interruptor general.
+- **Panel web** en modo Access Point, sin internet (es el único control; no hay botones físicos):
+  - gráfico de pH en función del tiempo, temperatura, estado de válvula y agitador;
+  - receta (duración y concentraciones) con cálculo previo de τ, consumo de reactivos, efluente y
+    estequiometría, y bloqueo si no cabe en el botellón o faltan calibrar las bombas;
   - calibración de las bombas y del pH;
   - descarga en CSV de las últimas 10 corridas.
 - **Modo simulación** (`env:sim`): un modelo CSTR reemplaza a los sensores para usar el panel completo con
-  solo un ESP32 por USB, incluida la inyección de fallas.
-- **Temperatura**: implementada pero **desactivada** en esta instancia (`REACTOR_TEMPERATURE=0`). El pH se
-  compensa a 25 °C.
+  solo un ESP32 por USB.
 
 ## Hardware
 
 | Elemento | Elegido | Notas |
 |---|---|---|
-| Microcontrolador | ESP32 Wromkit (ESP32-WROOM, DevKit) | E/S de 3.3 V |
-| Actuadores | Módulo de relés Bestep 5 V | Todo/nada; falta confirmar el nivel de disparo y el número de canales |
-| Sensor de pH | Electrodo BNC + módulo analógico 0–5 V | Necesita el ADS1115 y un divisor resistivo |
-| ADC | ADS1115 (I2C) |  |
-| Sensor de CO₂ | NDIR en % (MH-Z16, SprintIR-W…) | **Pendiente** |
-| Bombas | 12 V, peristálticas o de diafragma | El modelo no afecta al código; se calibran desde el panel |
-| Flotador | Normalmente cerrado | Cable roto = falla |
+| Microcontrolador | ESP32 DevKit V1 (30 pines, ESP32-WROOM) | E/S de 3.3 V |
+| Relés | 4 módulos individuales de 5 V (bombas A/B, agitador, válvula) | Activos en bajo (confirmar) |
+| Sensor de pH | Kit Hilitand PH0-14 (módulo PH-4502C) + electrodo BNC | Po → divisor 10k/10k → GPIO34 (ADC interno) |
+| Temperatura | DHT11 | Mide aire (no es sumergible); módulo a 3.3 V |
+| Bombas | 12 V, velocidad fija | Caudal medido a mano desde el panel |
+| Salida de líquido | Válvula solenoide ARD-317 por relé + llave de paso manual | Puede no abrir sin presión: probar con agua |
 
 Conexionado completo: [docs/interfaz-electronica.md](docs/interfaz-electronica.md).
 
@@ -88,17 +82,16 @@ Para probar sin placa:
 src/
   main.cpp, ReactorApp.*   composición de todo el sistema (inyección de dependencias)
   config/   Pins.h, Constants.h, Features.h, Network.h (Secrets.h opcional, no versionado)
-  hal/      PwmOutput, DigitalIn, Ads1115Adc
-  devices/  Pump, PumpCalibration, PhSensor, PhCalibration, CalibrationBook, TemperatureArray,
-            LevelSwitch, RailMonitor, Button, Stirrer
-  core/     ReactorController, SafetyMonitor, ProcessCalculator, Recipe, Commands,
-            Co2Estimator (+ SweepEstimator, DirectFlowEstimator), Interfaces.h   ← sin Arduino
-  comm/     WebPanel, PanelJson, CommandQueue, PhysicalControls
+  hal/      DigitalOut (relés), AnalogIn (ADC1)
+  devices/  Pump, PumpCalibration, Stirrer, RelayValve, PhSensor, PhCalibration, CalibrationBook,
+            Dht11Sensor
+  core/     ReactorController, SafetyMonitor, ProcessCalculator, Recipe, Commands, Interfaces.h  ← sin Arduino
+  comm/     WebPanel, PanelJson, CommandQueue
   data/     DataLogger, SettingsStore, Sample.h
   sim/      SimulatedReactor, SimFaults.h
-  util/     MedianFilter, PeriodicTimer, Debouncer, JsonWriter                   ← sin Arduino
+  util/     MedianFilter, PeriodicTimer, JsonWriter, Dht11Decoder                              ← sin Arduino
 data/       index.html, app.js, chart.umd.min.js.gz   (→ LittleFS)
-test/       test_state_machine, test_calculator, test_calibration, test_panel_sim, fakes/
+test/       test_state_machine, test_calculator, test_calibration, test_panel_sim, test_dht11, fakes/
 tools/      panel-mock.mjs   (servidor Node que imita al ESP32)
 docs/       documentación de instalación, conexionado, componentes y pendientes
 ```
@@ -106,8 +99,8 @@ docs/       documentación de instalación, conexionado, componentes y pendiente
 ## Arquitectura en una línea
 
 `HAL → dispositivos → dominio → interfaz`. La lógica de dominio no incluye `Arduino.h` y se prueba en la PC.
-`ReactorController` es el **único** objeto que mueve actuadores. La web y los botones solo empujan comandos a
-una cola de FreeRTOS. El ciclo principal es un superloop cooperativo, sin `delay()`.
+`ReactorController` es el **único** objeto que mueve actuadores. El panel web solo empuja comandos a una
+cola de FreeRTOS. El ciclo principal es un superloop cooperativo, sin `delay()`.
 
 Las reglas de diseño y las decisiones están en [CLAUDE.md](CLAUDE.md).
 
@@ -120,7 +113,8 @@ Las reglas de diseño y las decisiones están en [CLAUDE.md](CLAUDE.md).
 | [docs/especificacion-componentes.md](docs/especificacion-componentes.md) | Qué falta definir de cada componente, cómo averiguarlo y criterios de elección |
 | [docs/pendientes-implementacion.md](docs/pendientes-implementacion.md) | Cambios de código y decisiones que faltan, con su ubicación en el código |
 | [docs/operacion-y-calibracion.md](docs/operacion-y-calibracion.md) | Uso del panel, calibraciones, procedimiento de una corrida, fallas |
-| [CLAUDE.md](CLAUDE.md) | Especificación completa: química, hidráulica, arquitectura, API del panel |
+| [docs/problemas-diagrama-electrico.md](docs/problemas-diagrama-electrico.md) | Revisión del diagrama eléctrico: problemas y soluciones |
+| [CLAUDE.md](CLAUDE.md) | Especificación completa: montaje, química, hidráulica, arquitectura, API del panel |
 
 ## Licencia
 
