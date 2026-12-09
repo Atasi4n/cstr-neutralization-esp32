@@ -122,7 +122,10 @@
         <div class="progress"><div id="progressBar"></div></div>
       </div>
     </div>
-    <p class="note">Reset: solo tras vaciar el botellón y rellenar el reactor con agua destilada.</p>
+    <label class="toggle" style="margin-top:10px"><input type="checkbox" id="testMode">
+      Modo prueba: iniciar sin pH (para probar bombas, válvula y agitador; el pH no se vigila)</label>
+    <p class="note">Reset: solo tras vaciar el botellón y rellenar el reactor con agua destilada.
+      El modo prueba solo se cambia en espera y se apaga al reiniciar el ESP32.</p>
   </section>
 
   <section class="metrics">
@@ -132,41 +135,38 @@
       <div class="sub" id="phColor">—</div>
     </div>
     <div class="metric tempOnly hidden">
-      <div class="label">Temperatura reactor</div>
+      <div class="label">Temperatura</div>
       <div class="value"><span id="tVal">—</span><span class="unit">°C</span></div>
-      <div class="sub" id="dtVal">ΔT vs alimentación: —</div>
-    </div>
-    <div class="metric">
-      <div class="label">CO₂ liberado</div>
-      <div class="value"><span id="co2RateVal">—</span><span class="unit">mL/min</span></div>
-      <div class="sub" id="co2PctVal">— % en el gas</div>
-    </div>
-    <div class="metric">
-      <div class="label">CO₂ acumulado</div>
-      <div class="value"><span id="co2CumVal">—</span><span class="unit">mL</span></div>
-      <div class="sub" id="co2EffVal">eficiencia: —</div>
+      <div class="sub">DHT11 · ±2 °C</div>
     </div>
     <div class="metric">
       <div class="label">Caudal bombas A / B</div>
       <div class="value compact"><span id="flowVal">—</span><span class="unit">L/min</span></div>
       <div class="sub" id="pumpCalVal">—</div>
     </div>
+    <div class="metric">
+      <div class="label">Válvula de salida</div>
+      <div class="value compact"><span id="valveVal">—</span></div>
+      <div class="sub">abierta solo en marcha · caudal con la llave manual</div>
+    </div>
+    <div class="metric">
+      <div class="label">Agitador</div>
+      <div class="value compact"><span id="stirrerVal">—</span></div>
+      <div class="sub">sigue 2 min tras detener</div>
+    </div>
   </section>
 
   <section class="card">
-    <h2>pH y CO₂ vs tiempo</h2>
+    <h2>pH vs tiempo</h2>
     <div class="chart-wrap"><canvas id="chart"></canvas></div>
     <div class="row">
       <a id="csvLink" href="/api/run.csv" download="corrida.csv">Descargar CSV de la corrida actual</a>
-      <span class="msg">El CO₂ va atrasado respecto al pH (espacio de cabeza + respuesta del sensor).</span>
     </div>
   </section>
 
   <section class="card">
     <h2>Receta</h2>
     <form id="recipeForm" autocomplete="off">
-      <label>Caudal por bomba (L/min)
-        <input name="pumpFlowLpm" type="number" step="0.01" min="0.01" required></label>
       <label>Duración de bombeo (min)
         <input name="durationMin" type="number" step="0.5" min="0.5" required></label>
       <label>Ácido cítrico en A (M)
@@ -175,8 +175,6 @@
         <input name="bicarbonateM" type="number" step="0.001" min="0" required></label>
       <label>Capacidad del botellón (L)
         <input name="bottleCapacityL" type="number" step="0.5" min="1" required></label>
-      <label>Aire de barrido (L/min, 0 = sin barrido)
-        <input name="sweepAirLpm" type="number" step="0.05" min="0" required></label>
     </form>
     <div id="plan" class="plan"></div>
     <div class="row">
@@ -184,9 +182,10 @@
       <button id="btnRevert" type="button" class="secondary">Descartar cambios</button>
       <span id="recipeMsg" class="msg"></span>
     </div>
-    <p class="note">La receta solo se puede cambiar con el reactor en espera. El inicio se bloquea si el
-      efluente supera el 90 % del botellón o si las bombas no alcanzan el caudal
-      (<span id="maxFlowTxt">máx. —</span>).</p>
+    <p class="note">Las bombas son de velocidad fija: el caudal es el medido en <b>Calibración</b>
+      (<span id="ratedFlowTxt">A — / B — L/min</span>). La receta solo se puede cambiar con el reactor
+      en espera. El inicio se bloquea si falta calibrar las bombas o si el efluente supera el 90 % del
+      botellón.</p>
   </section>
 
   <section class="card">
@@ -208,32 +207,28 @@
     <p class="note" style="margin-top:0">Solo con el reactor en espera.</p>
 
     <div class="sub-card">
-      <h3>Bombas</h3>
+      <h3>Bombas (caudal fijo)</h3>
+      <p class="msg">1) Sacar la manguera de salida de la bomba del reactor y ponerla en una probeta.
+        2) Encender la bomba N segundos. 3) Medir los mL recogidos y guardarlos. También se puede medir
+        a mano, sin el panel, e ingresar los mL y los segundos.</p>
       <div class="inline">
         <label>Bomba
-          <select id="calPump"><option value="A">A (ácido)</option><option value="B">B (bicarbonato)</option>
-            <option value="air">Aire de barrido</option></select></label>
-        <label>Duty (%)<input id="calDuty" type="number" min="1" max="100" step="1" value="60"></label>
+          <select id="calPump"><option value="A">A (ácido)</option><option value="B">B (bicarbonato)</option></select></label>
         <label>Duración (s)<input id="calSeconds" type="number" min="5" max="600" step="5" value="60"></label>
-        <button id="btnCalRun" type="button">Correr bomba</button>
+        <button id="btnCalRun" type="button">Encender bomba</button>
       </div>
-      <p class="msg" id="calRunMsg">Desconectar la salida de la bomba del reactor y recoger en una probeta.</p>
+      <p class="msg" id="calRunMsg">—</p>
       <div class="inline">
-        <label>mL recogidos<input id="calMl" type="number" min="0" step="1"></label>
-        <button id="btnCalPoint" type="button" class="secondary">Agregar punto</button>
+        <label>mL recogidos<input id="calMl" type="number" min="1" step="1"></label>
+        <button id="btnCalSave" type="button">Guardar caudal</button>
+        <button id="btnCalClear" type="button" class="secondary">Olvidar caudal</button>
       </div>
       <div class="table-wrap" style="margin-top:10px">
         <table>
-          <thead><tr><th>Duty</th><th>Caudal (L/min)</th></tr></thead>
-          <tbody id="calPointsBody"></tbody>
+          <thead><tr><th>Bomba</th><th>Caudal (L/min)</th><th>Estado</th></tr></thead>
+          <tbody id="calPumpsBody"></tbody>
         </table>
       </div>
-      <div class="inline" style="margin-top:10px">
-        <label>Duty mínimo de arranque (%)<input id="calMinDuty" type="number" min="0" max="99" step="1" value="15"></label>
-        <button id="btnCalSave" type="button">Guardar calibración</button>
-        <button id="btnCalClear" type="button" class="secondary">Borrar puntos</button>
-      </div>
-      <p class="msg" id="calPumpInfo">—</p>
     </div>
 
     <div class="sub-card">
@@ -261,24 +256,12 @@
       </div>
     </div>
 
-    <div class="sub-card tempOnly hidden">
-      <h3>Sondas de temperatura</h3>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Dirección</th><th>T (°C)</th><th>Rol</th></tr></thead>
-          <tbody id="probesBody"></tbody>
-        </table>
-      </div>
-      <p class="msg" id="probesMsg"></p>
-    </div>
     <p class="msg" id="calMsg"></p>
   </details>
 
   <details class="card simOnly hidden" id="simCard">
     <summary>Simulación: fallas</summary>
     <p class="note" style="margin-top:0">Provoca fallas en el modelo para probar FALLA y Reset.</p>
-    <label class="toggle"><input type="checkbox" data-fault="highLevel"> Flotador de nivel alto</label>
-    <label class="toggle"><input type="checkbox" data-fault="railLost"> Sin 12 V (interruptor general)</label>
     <label class="toggle"><input type="checkbox" data-fault="phDead"> Sonda de pH sin lectura</label>
   </details>
 </main>

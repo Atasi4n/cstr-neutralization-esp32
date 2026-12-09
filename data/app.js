@@ -10,13 +10,12 @@ const STATE_TEXT = {
   idle: 'En espera', running: 'En marcha', paused: 'En pausa', stopped: 'Detenido', fault: 'FALLA',
   calibrating: 'Calibrando bomba',
 };
-const ROLE_TEXT = { reactor: 'Reactor', feedA: 'Alimentación A', feedB: 'Alimentación B' };
 
 let lastStatus = null;
 let serverRecipe = null;   // receta vigente en el ESP32
-let serverPlan = null;     // plan de la receta vigente (para la eficiencia)
+let serverPlan = null;     // plan de la receta vigente
 let formDirty = false;
-let previewValid = true;
+let previewApplicable = true;
 let tempEnabled = false;   // el firmware mide temperatura (status.temp)
 let cmdSentAt = 0;
 let currentRunId = null;
@@ -59,9 +58,6 @@ const chart = new Chart($('chart'), {
     datasets: [
       { label: 'pH', data: [], yAxisID: 'yPh', borderColor: cssVar('--chart-ph'),
         backgroundColor: cssVar('--chart-ph'), borderWidth: 2, pointRadius: 0, tension: 0.1 },
-      { label: 'CO₂ (mL/min)', data: [], yAxisID: 'yCo2', borderColor: cssVar('--chart-co2'),
-        backgroundColor: cssVar('--chart-co2'), borderWidth: 2, pointRadius: 0, tension: 0.1,
-        borderDash: [6, 3] },
     ],
   },
   options: {
@@ -71,7 +67,7 @@ const chart = new Chart($('chart'), {
     normalized: true,
     interaction: { mode: 'nearest', axis: 'x', intersect: false },
     plugins: {
-      legend: { labels: { color: cssVar('--muted'), boxWidth: 14 } },
+      legend: { display: false },
       tooltip: {
         callbacks: {
           title: (items) => (items.length ? `t = ${fmtDuration(items[0].parsed.x * 60)}` : ''),
@@ -84,9 +80,6 @@ const chart = new Chart($('chart'), {
       yPh: { position: 'left', suggestedMin: 2, suggestedMax: 9,
              title: { display: true, text: 'pH', color: cssVar('--muted') },
              ticks: { color: cssVar('--muted') }, grid: { color: cssVar('--grid') } },
-      yCo2: { position: 'right', suggestedMin: 0, beginAtZero: true,
-              title: { display: true, text: 'CO₂ mL/min', color: cssVar('--muted') },
-              ticks: { color: cssVar('--muted') }, grid: { drawOnChartArea: false } },
     },
   },
 });
@@ -97,14 +90,13 @@ function clearChart() {
   chart.update('none');
 }
 
-function pushPoint(t, ph, co2Rate) {
+function pushPoint(t, ph) {
   if (t0 === null) t0 = t;
   const x = (t - t0) / 60;
-  const [dPh, dCo2] = chart.data.datasets;
+  const dPh = chart.data.datasets[0];
   if (dPh.data.length && x <= dPh.data[dPh.data.length - 1].x) return; // duplicado
   dPh.data.push({ x, y: Number.isFinite(ph) ? ph : null });
-  dCo2.data.push({ x, y: Number.isFinite(co2Rate) ? co2Rate : null });
-  if (dPh.data.length > MAX_POINTS) { dPh.data.shift(); dCo2.data.shift(); }
+  if (dPh.data.length > MAX_POINTS) dPh.data.shift();
 }
 
 // ── WebSocket ────────────────────────────────────────────────
@@ -144,13 +136,13 @@ function onHistory(msg) {
   historyBuf = null;
   // Reemplaza el gráfico por el historial del ESP32 + lo recibido en vivo después.
   const live = chart.data.datasets[0].data.length && t0 !== null
-    ? chart.data.datasets[0].data.map((p, i) => [p.x * 60 + t0, p.y, chart.data.datasets[1].data[i].y])
+    ? chart.data.datasets[0].data.map((p) => [p.x * 60 + t0, p.y])
     : [];
   clearChart();
   currentRunId = msg.runId;
-  for (const s of samples) pushPoint(s[0], s[2], s[4]);
+  for (const s of samples) pushPoint(s[0], s[2]);
   const lastT = samples.length ? samples[samples.length - 1][0] : -Infinity;
-  for (const p of live) if (p[0] > lastT) pushPoint(p[0], p[1], p[2]);
+  for (const p of live) if (p[0] > lastT) pushPoint(p[0], p[1]);
   chart.update('none');
 }
 
@@ -162,7 +154,7 @@ function onStatus(st) {
   if (currentRunId !== null && st.runId !== currentRunId) clearChart();
   currentRunId = st.runId;
   if (st.logging && !historyBuf) {
-    pushPoint(st.s.t, st.s.ph, st.s.co2Rate);
+    pushPoint(st.s.t, st.s.ph);
     chart.update('none');
   }
 
@@ -182,9 +174,13 @@ function onStatus(st) {
   } else fb.classList.add('hidden');
 
   const warns = [];
-  if (!st.pumpsCal) warns.push('bombas sin calibrar (caudal estimado)');
-  if (!st.phCal) warns.push('pH sin calibrar');
-  if (!st.co2) warns.push('sin sensor de CO₂');
+  if (st.testMode) warns.push('MODO PRUEBA: el pH no se vigila ni bloquea el inicio');
+  if (!st.pumpsCal) warns.push(st.sim ? 'bombas sin calibrar (caudal de simulación 0.25 L/min)'
+                                       : 'bombas sin calibrar: medir su caudal en Calibración');
+  if (!st.phCal && st.testMode) warns.push('pH sin calibrar');
+  if (serverPlan && serverPlan.flowImbalance > 0.05)
+    warns.push(`caudales A/B distintos (${(serverPlan.flowImbalance * 100).toFixed(0)} %): ` +
+               `relación estequiométrica ${fmt(serverPlan.stoichRatio, 2)}`);
   $('warnBanner').textContent = 'Aviso: ' + warns.join(' · ');
   $('warnBanner').classList.toggle('hidden', warns.length === 0);
 
@@ -195,6 +191,8 @@ function onStatus(st) {
   $('btnPause').textContent =
     st.state === 'paused' ? 'Stop' : st.state === 'calibrating' ? 'Abortar' : 'Pausa';
   $('btnReset').disabled = !connected || !['stopped', 'fault'].includes(st.state);
+  $('testMode').disabled = !connected || st.state !== 'idle';
+  if (document.activeElement !== $('testMode')) $('testMode').checked = st.testMode === true;
 
   updateCalibrationStatus(st, connected);
   if (prev && prev.state !== st.state) loadRuns();
@@ -229,23 +227,10 @@ function onStatus(st) {
     for (const el of document.querySelectorAll('.tempOnly')) el.classList.toggle('hidden', !tempEnabled);
     if (lastCal) onCal(lastCal);
   }
-  $('tVal').textContent = fmt(s.tR, 2);
-  const feeds = [s.tA, s.tB].filter(Number.isFinite);
-  $('dtVal').textContent = feeds.length && Number.isFinite(s.tR)
-    ? `ΔT vs alimentación: ${(s.tR - feeds.reduce((a, b) => a + b, 0) / feeds.length).toFixed(2)} °C`
-    : 'ΔT vs alimentación: — (sin sonda)';
+  $('tVal').textContent = fmt(s.tR, 1);
+  $('valveVal').textContent = st.valve === true ? 'Abierta' : st.valve === false ? 'Cerrada' : '—';
+  $('stirrerVal').textContent = st.stirrer === true ? 'Encendido' : st.stirrer === false ? 'Apagado' : '—';
 
-  $('co2RateVal').textContent = fmt(s.co2Rate, 0);
-  $('co2PctVal').textContent = Number.isFinite(s.co2Pct) ? `${s.co2Pct.toFixed(1)} % CO₂ en el gas` : '— % en el gas';
-  $('co2CumVal').textContent = fmt(s.co2Cum, 0);
-
-  // Eficiencia de liberación: acumulado medido vs CO₂ teórico producido hasta ahora.
-  let eff = '—';
-  if (serverPlan && Number.isFinite(s.co2Cum) && st.pumpedS > 0) {
-    const producedMl = serverPlan.co2TotalMl * st.pumpedS / (serverPlan.durationMin * 60);
-    if (producedMl > 0) eff = `${((100 * s.co2Cum) / producedMl).toFixed(0)} % del teórico`;
-  }
-  $('co2EffVal').textContent = `eficiencia: ${eff}`;
 
   $('flowVal').textContent = `${fmt(s.qA, 2)} / ${fmt(s.qB, 2)}`;
   $('pumpCalVal').textContent = st.pumpsCal ? 'calibradas' : 'sin calibrar';
@@ -273,6 +258,28 @@ async function sendCmd(name) {
 }
 
 $('btnStart').onclick = () => sendCmd('start');
+$('testMode').onchange = async () => {
+  const on = $('testMode').checked;
+  if (on && !confirm('Modo prueba: el reactor corre sin vigilar el pH (no se detiene si la sonda falla). ' +
+                     'Usarlo solo para probar bombas, válvula y agitador. ¿Activar?')) {
+    $('testMode').checked = false;
+    return;
+  }
+  cmdSentAt = Date.now();
+  $('cmdMsg').textContent = 'enviado…';
+  $('cmdMsg').className = 'msg';
+  try {
+    const r = await fetch('/api/cmd/testmode', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }),
+    });
+    if (!r.ok) throw new Error(await r.text());
+    $('cmdMsg').textContent = on ? 'modo prueba activado' : 'modo prueba desactivado';
+  } catch (e) {
+    $('cmdMsg').textContent = `Error: ${e.message}`;
+    $('cmdMsg').className = 'msg bad';
+  }
+  $('testMode').blur();
+};
 $('btnPause').onclick = () => sendCmd('pause');
 $('btnReset').onclick = () => {
   if (confirm('¿Ya se vació el botellón y se rellenó el reactor con agua destilada?')) sendCmd('reset');
@@ -284,46 +291,50 @@ const form = $('recipeForm');
 function recipeFromForm() {
   const f = new FormData(form);
   return {
-    pumpFlowLpm: Number(f.get('pumpFlowLpm')),
     durationS: Math.round(Number(f.get('durationMin')) * 60),
     citricM: Number(f.get('citricM')),
     bicarbonateM: Number(f.get('bicarbonateM')),
     bottleCapacityL: Number(f.get('bottleCapacityL')),
-    sweepAirLpm: Number(f.get('sweepAirLpm')),
   };
 }
 
 function fillForm(r) {
-  form.pumpFlowLpm.value = r.pumpFlowLpm;
   form.durationMin.value = +(r.durationS / 60).toFixed(2);
   form.citricM.value = r.citricM;
   form.bicarbonateM.value = r.bicarbonateM;
   form.bottleCapacityL.value = r.bottleCapacityL;
-  form.sweepAirLpm.value = r.sweepAirLpm;
 }
 
-function renderPlan(p, error, valid) {
+function stoichText(r) {
+  if (!Number.isFinite(r)) return '—';
+  if (Math.abs(r - 1) < 0.03) return `${r.toFixed(2)} (equivalencia)`;
+  return `${r.toFixed(2)} (${r < 1 ? 'sobra ácido' : 'sobra bicarbonato'})`;
+}
+
+function renderPlan(p, error, valid, applicable) {
   const rows = [
+    ['Caudal A / B (medido)', `${fmt(p.flowALpm, 3)} / ${fmt(p.flowBLpm, 3)} L/min`],
     ['τ (residencia)', `${fmt(p.tauMin, 1)} min`],
     ['Estado estable (3τ)', `${fmt(p.steadyStateMin, 1)} min`],
     ['Volúmenes de reactor', fmt(p.residenceTimes, 1)],
     ['Alimentación A', `${fmt(p.feedAL, 2)} L · ${fmt(p.citricG, 0)} g cítrico anhidro`],
     ['Alimentación B', `${fmt(p.feedBL, 2)} L · ${fmt(p.bicarbonateG, 0)} g NaHCO₃`],
     ['Efluente total', `${fmt(p.effluentL, 2)} L`],
-    ['CO₂ teórico (estable)', `${fmt(p.co2RateMlMin, 0)} mL/min`],
-    ['CO₂ total producido', `${fmt(p.co2TotalMl / 1000, 2)} L`],
-    ['CO₂ liberable (est.)', `${fmt(p.co2ReleasableMl / 1000, 2)} L`],
+    ['NaHCO₃ / ácido (1 = equiv.)', stoichText(p.stoichRatio)],
   ];
   $('plan').innerHTML = rows.map(([k, v]) => `<div><span>${k}:</span> ${v}</div>`).join('');
-  previewValid = valid;
-  $('recipeMsg').textContent = valid ? (formDirty ? 'cambios sin aplicar' : 'receta vigente') : `Inválida: ${error}`;
+  previewApplicable = applicable !== false;
+  $('ratedFlowTxt').textContent = `A ${fmt(p.flowALpm, 3)} / B ${fmt(p.flowBLpm, 3)} L/min`;
+  let msg = formDirty ? 'cambios sin aplicar' : 'receta vigente';
+  if (!valid) msg = previewApplicable ? `${msg} · no se puede iniciar: ${error}` : `Inválida: ${error}`;
+  $('recipeMsg').textContent = msg;
   $('recipeMsg').className = valid ? 'msg' : 'msg bad';
   updateApplyButton();
 }
 
 function updateApplyButton() {
   const idle = lastStatus && lastStatus.state === 'idle';
-  $('btnApply').disabled = !idle || !formDirty || !previewValid;
+  $('btnApply').disabled = !idle || !formDirty || !previewApplicable;
   $('btnRevert').disabled = !formDirty;
 }
 
@@ -335,7 +346,7 @@ async function loadRecipe() {
     serverPlan = j.plan;
     if (!formDirty) {
       fillForm(j.recipe);
-      renderPlan(j.plan, j.error, j.valid);
+      renderPlan(j.plan, j.error, j.valid, j.applicable);
     }
   } catch { /* sin conexión: se reintenta al reconectar */ }
 }
@@ -355,7 +366,7 @@ async function preview() {
       body: JSON.stringify(recipeFromForm()),
     });
     const j = await r.json();
-    renderPlan(j.plan, j.error, j.valid);
+    renderPlan(j.plan, j.error, j.valid, j.applicable);
   } catch (e) {
     $('recipeMsg').textContent = `Error: ${e.message}`;
     $('recipeMsg').className = 'msg bad';
@@ -408,7 +419,7 @@ $('btnRuns').onclick = loadRuns;
 // ── Calibración ──────────────────────────────────────────────
 let calSentAt = 0;
 let lastCal = null;
-let lastCalRun = null;  // {pump, dutyPct, seconds} de la última corrida de calibración
+let lastCalRun = null;  // {pump, seconds} de la última vez que se encendió una bomba para calibrar
 
 async function postJson(url, body) {
   const r = await fetch(url, {
@@ -437,24 +448,22 @@ function selectedPump() { return $('calPump').value; }
 
 function renderPumpCal() {
   if (!lastCal) return;
-  const p = lastCal.pumps.find((x) => x.id === selectedPump());
-  if (!p) {
-    $('calPointsBody').innerHTML = '';
-    $('calPumpInfo').textContent = 'Bomba no disponible.';
-    return;
-  }
-  $('calPointsBody').innerHTML = p.points.length
-    ? p.points.map(([d, l]) => `<tr><td>${(d * 100).toFixed(0)} %</td><td>${l.toFixed(3)}</td></tr>`).join('')
-    : '<tr><td colspan="2" class="msg">Sin puntos. Hacen falta al menos 2 duties distintos.</td></tr>';
-  $('calPumpInfo').textContent =
-    `${p.saved ? 'Guardada' : 'SIN CALIBRAR (valores por defecto)'}: caudal = ${fmt(p.a, 3)}·duty ` +
-    `${p.b >= 0 ? '+' : '−'} ${fmt(Math.abs(p.b), 3)} L/min · arranque ${fmt(p.minDuty * 100, 0)} % · ` +
-    `máximo ${fmt(p.maxLpm, 3)} L/min`;
+  $('calPumpsBody').innerHTML = lastCal.pumps.map((p) =>
+    `<tr><td>${p.id}</td><td>${p.lpm > 0 ? p.lpm.toFixed(3) : '—'}</td>` +
+    `<td>${p.saved ? 'medido' : p.lpm > 0 ? 'por defecto (simulación)' : 'SIN CALIBRAR'}</td></tr>`).join('');
 }
+
+let lastFlowsKey = null;
 
 function onCal(cal) {
   lastCal = cal;
   renderPumpCal();
+  // Caudal de una bomba nuevo: recalcular el plan (τ, consumos, estequiometría).
+  const flowsKey = cal.pumps.map((p) => p.lpm.toFixed(4)).join('/');
+  if (lastFlowsKey !== null && flowsKey !== lastFlowsKey) {
+    if (formDirty) preview(); else loadRecipe();
+  }
+  lastFlowsKey = flowsKey;
 
   const ph = cal.ph;
   $('phPointsBody').innerHTML = ph.points.length
@@ -466,55 +475,40 @@ function onCal(cal) {
       (tempEnabled ? `calibrada a ${fmt(ph.tcal, 1)} °C` : 'sin compensación de temperatura (25 °C)')
     : 'SIN CALIBRAR: el pH no se mide y el inicio queda bloqueado.';
 
-  const roleOptions = (sel) => ['', 'reactor', 'feedA', 'feedB']
-    .map((r) => `<option value="${r}"${r === (sel || '') ? ' selected' : ''}>${r ? ROLE_TEXT[r] : '— sin rol —'}</option>`)
-    .join('');
-  // No redibujar mientras el usuario tiene un select abierto/enfocado.
-  if (!document.activeElement || !document.activeElement.closest || !document.activeElement.closest('#probesBody')) {
-    $('probesBody').innerHTML = cal.probes.length
-      ? cal.probes.map((p) => `<tr><td><code>${p.addr}</code></td><td>${fmt(p.t, 2)}</td>` +
-          `<td><select data-addr="${p.addr}">${roleOptions(p.role)}</select></td></tr>`).join('')
-      : '<tr><td colspan="3" class="msg">No se detectaron sondas DS18B20.</td></tr>';
-  }
 }
 
 $('calPump').onchange = renderPumpCal;
 
-$('probesBody').addEventListener('change', (ev) => {
-  const sel = ev.target.closest('select[data-addr]');
-  if (!sel || !sel.value) return;
-  calAction('/api/cal/temp', { role: sel.value, addr: sel.dataset.addr }, 'sonda asignada');
-});
-
 $('btnCalRun').onclick = () => {
-  lastCalRun = { pump: selectedPump(), dutyPct: Number($('calDuty').value), seconds: Number($('calSeconds').value) };
+  lastCalRun = { pump: selectedPump(), seconds: Number($('calSeconds').value) };
   calAction('/api/cal/pump/run', lastCalRun);
 };
 
-$('btnCalPoint').onclick = () => {
+
+$('btnCalSave').onclick = () => {
   const ml = Number($('calMl').value);
-  if (!lastCalRun || lastCalRun.pump !== selectedPump()) {
-    // Sin corrida en esta sesión: usar lo que está en el formulario.
-    lastCalRun = { pump: selectedPump(), dutyPct: Number($('calDuty').value), seconds: Number($('calSeconds').value) };
-  }
-  calAction('/api/cal/pump/point', { ...lastCalRun, ml }, 'punto agregado');
+  // Los segundos son los de la última vez que se encendió esa bomba, o los del formulario
+  // (medición hecha a mano).
+  const seconds = lastCalRun && lastCalRun.pump === selectedPump() ? lastCalRun.seconds
+                                                                    : Number($('calSeconds').value);
+  calAction('/api/cal/pump/save', { pump: selectedPump(), seconds, ml }, `caudal guardado (${ml} mL en ${seconds} s)`);
   $('calMl').value = '';
 };
-
-$('btnCalSave').onclick = () =>
-  calAction('/api/cal/pump/save', { pump: selectedPump(), minDutyPct: Number($('calMinDuty').value) }, 'calibración guardada');
-$('btnCalClear').onclick = () => calAction('/api/cal/pump/clear', { pump: selectedPump() }, 'puntos borrados');
+$('btnCalClear').onclick = () => {
+  if (confirm(`¿Olvidar el caudal medido de la bomba ${selectedPump()}?`))
+    calAction('/api/cal/pump/clear', { pump: selectedPump() }, 'caudal olvidado');
+};
 $('btnPhCapture').onclick = () => calAction('/api/cal/ph/capture', { ph: Number($('phBuffer').value) }, 'punto capturado');
 $('btnPhSave').onclick = () => calAction('/api/cal/ph/save', undefined, 'calibración guardada');
 $('btnPhClear').onclick = () => calAction('/api/cal/ph/clear', undefined, 'puntos borrados');
 
 function updateCalibrationStatus(st, connected) {
   const idle = connected && st.state === 'idle';
-  for (const id of ['btnCalRun', 'btnCalPoint', 'btnCalSave', 'btnCalClear', 'btnPhCapture', 'btnPhSave', 'btnPhClear'])
+  for (const id of ['btnCalRun', 'btnCalSave', 'btnCalClear', 'btnPhCapture', 'btnPhSave', 'btnPhClear'])
     $(id).disabled = !idle;
 
   if (st.state === 'calibrating' && st.cal) {
-    $('calRunMsg').textContent = `Bomba ${st.cal.pump} a ${(st.cal.duty * 100).toFixed(0)} %: ` +
+    $('calRunMsg').textContent = `Bomba ${st.cal.pump} encendida (${fmt(st.cal.seconds, 0)} s): ` +
       `faltan ${fmtDuration(st.cal.remainingS)}. Al terminar, ingresar los mL recogidos.`;
     $('calRunMsg').className = 'msg';
   } else if (lastCalRun && prevStateWasCal) {
@@ -524,7 +518,6 @@ function updateCalibrationStatus(st, connected) {
 
   $('phVoltsTxt').textContent = fmt(st.phVolts, 4);
   $('phTempTxt').textContent = fmt(st.s.tR, 1);
-  $('maxFlowTxt').textContent = `máx. bomba ${fmt(st.maxPumpLpm, 2)} L/min, aire ${fmt(st.maxAirLpm, 2)} L/min`;
 
   // Simulación
   for (const el of document.querySelectorAll('.simOnly')) el.classList.toggle('hidden', !st.sim);

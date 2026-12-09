@@ -15,64 +15,52 @@ const V = 2.5;
 const SPEEDUP = 10; // el tiempo del modelo corre 10x para ver cambios rápido
 
 // ── Estado simulado ──────────────────────────────────────────
-let recipe = { pumpFlowLpm: 0.25, durationS: 1800, citricM: 0.05, bicarbonateM: 0.15,
-               bottleCapacityL: 19, sweepAirLpm: 1 };
+// Montaje real: bombas de velocidad fija por relé (caudal medido a mano), sin CO2, sin 12 V.
+let recipe = { durationS: 1800, citricM: 0.05, bicarbonateM: 0.15, bottleCapacityL: 19 };
 let state = 'idle', runId = 0, runNumber = 0, pumpedMs = 0, reject = 'ok', recipeError = 'ok', endedAt = 0;
-let a = 0, b = 0, co2Rate = 0, co2Cum = 0, x = 0;
+let a = 0, b = 0;
 const history = [];
 const runs = []; // {name, rows}
 const boot = Date.now();
-const sim = { highLevel: false, railLost: false, phDead: false, buffer: null };
+const sim = { phDead: false, buffer: null };
+let testMode = false; // modo prueba: el pH no bloquea
 
-// Calibraciones
-const pumps = {
-  A: { a: 0.5, b: 0, minDuty: 0.15, saved: false, points: [] },
-  B: { a: 0.5, b: 0, minDuty: 0.15, saved: false, points: [] },
-  air: { a: 2.0, b: 0, minDuty: 0.15, saved: false, points: [] },
-};
-const phCal = { valid: true, saved: false, slope: -0.18, offset: 3.76, tcal: 25, points: [] };
-const probes = [
-  { addr: '28ff4a1b2c3d0001', role: 'reactor' },
-  { addr: '28ff4a1b2c3d0002', role: 'feedA' },
-  { addr: '28ff4a1b2c3d0003', role: null },
-];
-let calRun = null; // {pump, duty, endsAt}
-
-const maxLpm = (p) => (p.a * 1 + p.b);
-const limits = () => ({ maxPumpLpm: Math.min(maxLpm(pumps.A), maxLpm(pumps.B)), maxAirLpm: maxLpm(pumps.air) });
+// Calibraciones: caudal fijo de cada bomba (0.25 L/min por defecto, como el firmware simulado).
+const pumps = { A: { lpm: 0.25, saved: false }, B: { lpm: 0.25, saved: false } };
+const phCal = { valid: false, saved: false, slope: -0.18, offset: 3.76, tcal: 25, points: [] };
+let calRun = null; // {pump, seconds, endsAt}
 
 function plan(r) {
-  const vm = 0.082057 * (28 + 273.15);
-  const q = 2 * r.pumpFlowLpm, tau = V / q, durMin = r.durationS / 60;
-  const lim = Math.min(3 * r.citricM, r.bicarbonateM);
-  const totalMol = r.pumpFlowLpm * durMin * lim;
-  const effluentL = q * durMin;
+  const qa = pumps.A.lpm, qb = pumps.B.lpm, q = qa + qb, durMin = r.durationS / 60;
+  const tau = q > 0 ? V / q : Infinity;
+  const acidEq = 3 * r.citricM * qa;
   return {
-    totalFlowLpm: q, tauMin: tau, steadyStateMin: 3 * tau, durationMin: durMin,
-    residenceTimes: durMin / tau, feedAL: effluentL / 2, feedBL: effluentL / 2, effluentL,
-    citricG: r.citricM * 192.12 * effluentL / 2, bicarbonateG: r.bicarbonateM * 84.01 * effluentL / 2,
-    co2RateMlMin: q * lim / 2 * vm * 1000, co2TotalMl: totalMol * vm * 1000,
-    co2ReleasableMl: Math.max(0, totalMol - Math.min(0.03, lim / 2) * (effluentL + V)) * vm * 1000,
+    flowALpm: qa, flowBLpm: qb, totalFlowLpm: q, tauMin: tau, steadyStateMin: 3 * tau, durationMin: durMin,
+    residenceTimes: q > 0 ? durMin / tau : 0, feedAL: qa * durMin, feedBL: qb * durMin, effluentL: q * durMin,
+    citricG: r.citricM * 192.12 * qa * durMin, bicarbonateG: r.bicarbonateM * 84.01 * qb * durMin,
+    stoichRatio: acidEq > 0 ? (r.bicarbonateM * qb) / acidEq : null,
+    flowImbalance: q > 0 ? Math.abs(qa - qb) / (q / 2) : 0,
   };
 }
 function validate(r) {
-  if (!(r.pumpFlowLpm > 0)) return 'caudal invalido';
   if (!(r.durationS > 0) || r.durationS > 86400) return 'duracion invalida';
   if (!(r.citricM >= 0) || !(r.bicarbonateM >= 0)) return 'concentracion invalida';
   if (!(r.bottleCapacityL > 0)) return 'capacidad de botellon invalida';
-  if (!(r.sweepAirLpm >= 0)) return 'caudal de aire invalido';
+  if (!(pumps.A.lpm > 0) || !(pumps.B.lpm > 0)) return 'bombas sin calibrar';
   if (plan(r).effluentL > 0.9 * r.bottleCapacityL) return 'el efluente supera la capacidad del botellon';
-  if (r.pumpFlowLpm > limits().maxPumpLpm) return 'caudal mayor al maximo de la bomba';
-  if (r.sweepAirLpm > 0 && r.sweepAirLpm > limits().maxAirLpm) return 'caudal de aire mayor al maximo de la bomba de aire';
   return 'ok';
 }
-const recipeJson = (r) => { const e = validate(r); return { recipe: r, plan: plan(r), error: e, valid: e === 'ok' }; };
+const recipeJson = (r) => {
+  const e = validate(r);
+  return { recipe: r, plan: plan(r), error: e, valid: e === 'ok', applicable: e === 'ok' || e === 'bombas sin calibrar' };
+};
 
 function faults() {
   const f = [];
-  if (sim.highLevel) f.push('nivel alto');
-  if (sim.phDead) f.push('pH sin lectura');
-  if (sim.railLost) f.push('sin 12 V');
+  if (!testMode) {
+    if (!phCal.valid) f.push('pH sin calibrar');
+    else if (sim.phDead) f.push('pH sin lectura');
+  }
   return f;
 }
 let latched = [];
@@ -86,7 +74,7 @@ function command(c, args = {}) {
     if (state === 'idle') {
       recipeError = validate(recipe);
       if (recipeError !== 'ok') { reject = 'receta invalida'; return; }
-      runId++; runNumber++; pumpedMs = 0; co2Cum = 0; history.length = 0;
+      runId++; runNumber++; pumpedMs = 0; history.length = 0;
       runs.push({ name: `run_${String(runNumber).padStart(4, '0')}.csv`, rows: [] });
       if (runs.length > 10) runs.shift();
     }
@@ -99,15 +87,14 @@ function command(c, args = {}) {
   } else if (c === 'reset') {
     if (!['stopped', 'fault'].includes(state)) { reject = 'no permitido en este estado'; return; }
     if (active.length) { reject = 'falla activa'; return; }
-    state = 'idle'; a = b = x = co2Rate = 0; pumpedMs = 0; latched = [];
+    state = 'idle'; a = b = 0; pumpedMs = 0; latched = [];
+  } else if (c === 'testmode') {
+    if (state !== 'idle') { reject = 'no permitido en este estado'; return; }
+    testMode = !!args.on;
   } else if (c === 'calRun') {
     if (state !== 'idle') { reject = 'no permitido en este estado'; return; }
-    if (sim.highLevel || sim.railLost) { reject = 'falla activa'; return; }
-    const duty = args.dutyPct / 100;
-    if (!pumps[args.pump] || !(duty > 0 && duty <= 1) || !(args.seconds >= 1 && args.seconds <= 600)) {
-      reject = 'parametros invalidos'; return;
-    }
-    calRun = { pump: args.pump, duty, endsAt: Date.now() + args.seconds * 1000 };
+    if (!pumps[args.pump] || !(args.seconds >= 1 && args.seconds <= 600)) { reject = 'parametros invalidos'; return; }
+    calRun = { pump: args.pump, seconds: args.seconds, endsAt: Date.now() + args.seconds * 1000 };
     state = 'calibrating';
   }
 }
@@ -117,6 +104,7 @@ function config(fn) {
   reject = 'ok';
   if (state !== 'idle') { reject = 'no permitido en este estado'; return; }
   if (!fn()) reject = 'no se pudo aplicar la configuracion';
+  else recipeError = validate(recipe);
 }
 function fitLine(points) {
   const n = points.length;
@@ -129,6 +117,10 @@ function fitLine(points) {
   return { m, c: (sy - m * sx) / n };
 }
 
+const on = () => state === 'running';
+const flowA = () => (on() || (state === 'calibrating' && calRun.pump === 'A') ? pumps.A.lpm : 0);
+const flowB = () => (on() || (state === 'calibrating' && calRun.pump === 'B') ? pumps.B.lpm : 0);
+
 function step(dtMs) {
   const dt = (dtMs * SPEEDUP) / 60000; // min de modelo
   if (state === 'calibrating' && Date.now() >= calRun.endsAt) { state = 'idle'; calRun = null; }
@@ -136,22 +128,14 @@ function step(dtMs) {
   if (f.length && ['running', 'paused', 'stopped'].includes(state)) {
     latched = f; state = 'fault'; endedAt = Date.now();
   }
-  if (state === 'calibrating' && (sim.highLevel || sim.railLost)) {
-    latched = f; state = 'fault'; endedAt = Date.now(); calRun = null;
-  }
-  const q1 = state === 'running' ? recipe.pumpFlowLpm : 0, q = 2 * q1;
+  // Solo entra líquido al reactor con la válvula abierta (running).
+  const qa = on() ? pumps.A.lpm : 0, qb = on() ? pumps.B.lpm : 0, q = qa + qb;
   if (state === 'running') {
     pumpedMs += dtMs * SPEEDUP;
     if (pumpedMs >= recipe.durationS * 1000) { pumpedMs = recipe.durationS * 1000; state = 'stopped'; endedAt = Date.now(); }
   }
-  a += ((q1 * recipe.citricM - q * a) / V) * dt;
-  b += ((q1 * recipe.bicarbonateM - q * b) / V) * dt;
-  const gen = Math.min(3 * q1 * recipe.citricM, q1 * recipe.bicarbonateM);
-  const target = Math.max(0, gen - q * 0.03) * 24.7 * 1000;
-  co2Rate += (target - co2Rate) * Math.min(1, dt / 1.5);
-  co2Cum += co2Rate * dt;
-  const air = ['idle', 'calibrating', 'fault'].includes(state) ? 0 : recipe.sweepAirLpm;
-  x = air > 0 ? co2Rate / 1000 / (air + co2Rate / 1000) : (co2Rate > 1 ? 0.98 : x * 0.99);
+  a += ((qa * recipe.citricM - q * a) / V) * dt;
+  b += ((qb * recipe.bicarbonateM - q * b) / V) * dt;
 }
 function truePh() {
   const e = 3 * a - b, w = Math.min(1, (a + b) / 0.005);
@@ -166,40 +150,35 @@ function probeVolts() {
 const voltsToPh = (v) => (phCal.valid && v !== null ? (v - phCal.offset) / phCal.slope : null);
 const logging = () => state === 'running' || state === 'paused' ||
   (['stopped', 'fault'].includes(state) && Date.now() - endedAt < 120000 / SPEEDUP);
+const stirrerOn = () => ['running', 'paused'].includes(state) ||
+  (state === 'stopped' && Date.now() - endedAt < 120000 / SPEEDUP);
 
 function status() {
-  const t = (Date.now() - boot) / 1000, q1 = state === 'running' ? recipe.pumpFlowLpm : 0;
+  const t = (Date.now() - boot) / 1000;
   const volts = probeVolts();
-  // Temperatura desactivada en esta instancia (REACTOR_TEMPERATURE=0): sin lecturas.
-  const s = { t, ph: voltsToPh(volts), tR: null, tA: null, tB: null, co2Pct: x * 100, co2Rate, co2Cum, qA: q1, qB: q1 };
-  if (state === 'calibrating') {  // caudal estimado de la bomba que se calibra
-    const est = (id) => (calRun.pump === id ? Math.max(0, pumps[id].a * calRun.duty + pumps[id].b) : 0);
-    s.qA = est('A');
-    s.qB = est('B');
-  }
+  const s = { t, ph: voltsToPh(volts), tR: 24 + Math.round(Math.sin(t / 300) * 10) / 10, tA: null, tB: null,
+              qA: flowA(), qB: flowB() };
   if (logging()) {
-    const row = [t, pumpedMs / 1000, s.ph, s.tR, co2Rate, co2Cum];
+    const row = [t, pumpedMs / 1000, s.ph, s.tR];
     history.push(row);
-    if (runs.length) runs[runs.length - 1].rows.push(row);
+    if (runs.length) runs[runs.length - 1].rows.push([...row, s.qA, s.qB]);
   }
   if (history.length > 600) history.shift();
   const st = { type: 'status', runId, runNumber, state, pumpedS: pumpedMs / 1000,
            remainingS: Math.max(0, recipe.durationS - pumpedMs / 1000), logging: logging(),
-           faults: faults(), latched, reject, recipeError, sim: true, co2: true, temp: false,
-           pumpsCal: pumps.A.saved && pumps.B.saved, phCal: phCal.valid, phVolts: volts, railV: null,
-           ...limits(), simCtl: { ...sim }, s };
+           faults: faults(), latched, testMode, reject, recipeError, sim: true, temp: true, valve: state === 'running',
+           stirrer: stirrerOn(), pumpsCal: pumps.A.saved && pumps.B.saved, phCal: phCal.valid, phVolts: volts,
+           simCtl: { ...sim }, s };
   if (state === 'calibrating')
-    st.cal = { pump: calRun.pump, duty: calRun.duty, remainingS: Math.max(0, (calRun.endsAt - Date.now()) / 1000) };
+    st.cal = { pump: calRun.pump, seconds: calRun.seconds, remainingS: Math.max(0, (calRun.endsAt - Date.now()) / 1000) };
   return st;
 }
 function calMsg() {
   return {
     type: 'cal',
-    pumps: Object.entries(pumps).map(([id, p]) => ({ id, saved: p.saved, a: p.a, b: p.b, minDuty: p.minDuty,
-      maxLpm: maxLpm(p), points: p.points })),
+    pumps: Object.entries(pumps).map(([id, p]) => ({ id, saved: p.saved, lpm: p.lpm })),
     ph: { valid: phCal.valid, saved: phCal.saved, slope: phCal.slope, offset: phCal.offset, tcal: phCal.tcal,
           points: phCal.points },
-    probes: [], // como en el firmware simulado: sin sondas con dirección
   };
 }
 
@@ -221,7 +200,7 @@ const body = (req) => new Promise((res) => { let d = ''; req.on('data', (c) => (
 const jsonBody = async (req) => { try { return JSON.parse((await body(req)) || '{}'); } catch { return {}; } };
 const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
 const queued = (res, fn) => { setTimeout(() => { fn(); broadcast(calMsg()); }, 20); json(res, 202, { queued: true }); };
-const csv = (rows) => 't_s,pumped_s,ph,t_reactor_c,co2_ml_min,co2_cum_ml\n' + rows.map((h) => h.join(',')).join('\n');
+const csv = (rows) => 't_s,pumped_s,ph,t_reactor_c,flow_a_lpm,flow_b_lpm\n' + rows.map((h) => h.join(',')).join('\n');
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -229,30 +208,27 @@ const server = createServer(async (req, res) => {
   if (p === '/api/recipe' && !post) return json(res, 200, recipeJson(recipe));
   if (p === '/api/recipe' && post) {
     const r = { ...recipe, ...(await jsonBody(req)) };
-    return queued(res, () => config(() => { recipeError = validate(r); if (recipeError !== 'ok') return false; recipe = r; return true; }));
+    return queued(res, () => config(() => { const e = validate(r); if (e !== 'ok' && e !== 'bombas sin calibrar') { recipeError = e; return false; } recipe = r; return true; }));
   }
   if (p === '/api/recipe/preview' && post) return json(res, 200, recipeJson({ ...recipe, ...(await jsonBody(req)) }));
   const m = p.match(/^\/api\/cmd\/(start|pause|reset)$/);
   if (m && post) return queued(res, () => command(m[1]));
+  if (p === '/api/cmd/testmode' && post) { const j = await jsonBody(req); return queued(res, () => command('testmode', j)); }
 
   // Calibración
   if (p === '/api/cal/pump/run' && post) { const j = await jsonBody(req); return queued(res, () => command('calRun', j)); }
-  if (p === '/api/cal/pump/point' && post) {
-    const j = await jsonBody(req);
-    return queued(res, () => config(() => {
-      const pp = pumps[j.pump]; if (!pp || !(j.seconds > 0) || !(j.ml >= 0)) return false;
-      pp.points.push([j.dutyPct / 100, (j.ml / 1000) / (j.seconds / 60)]); return true;
-    }));
-  }
   if (p === '/api/cal/pump/save' && post) {
     const j = await jsonBody(req);
+    if (!(j.seconds > 0) || !(j.ml > 0)) { res.writeHead(400); return res.end('mL o segundos invalidos'); }
     return queued(res, () => config(() => {
-      const pp = pumps[j.pump]; const fit = pp && fitLine(pp.points);
-      if (!fit || !(fit.m > 0)) return false;
-      Object.assign(pp, { a: fit.m, b: fit.c, minDuty: j.minDutyPct / 100, saved: true, points: [] }); return true;
+      const pp = pumps[j.pump]; if (!pp) return false;
+      Object.assign(pp, { lpm: (j.ml / 1000) / (j.seconds / 60), saved: true }); return true;
     }));
   }
-  if (p === '/api/cal/pump/clear' && post) { const j = await jsonBody(req); return queued(res, () => config(() => { if (!pumps[j.pump]) return false; pumps[j.pump].points = []; return true; })); }
+  if (p === '/api/cal/pump/clear' && post) {
+    const j = await jsonBody(req);
+    return queued(res, () => config(() => { const pp = pumps[j.pump]; if (!pp) return false; Object.assign(pp, { lpm: 0.25, saved: false }); return true; }));
+  }
   if (p === '/api/cal/ph/capture' && post) {
     const j = await jsonBody(req);
     return queued(res, () => config(() => {
@@ -268,7 +244,6 @@ const server = createServer(async (req, res) => {
     Object.assign(phCal, { slope: fit.m, offset: fit.c, valid: true, saved: true, points: [] }); return true;
   }));
   if (p === '/api/cal/ph/clear' && post) return queued(res, () => config(() => { phCal.points = []; return true; }));
-  if (p === '/api/cal/temp' && post) return queued(res, () => config(() => false)); // simulación: sin sondas
 
   // Simulación
   if (p === '/api/sim/fault' && post) { const j = await jsonBody(req); if (j.fault in sim) sim[j.fault] = !!j.on; return json(res, 200, { ok: true }); }
@@ -306,8 +281,8 @@ server.on('upgrade', (req, sock) => {
   sock.on('close', () => clients.delete(sock));
   sock.on('error', () => clients.delete(sock));
   send(sock, calMsg());
-  for (let i = 0; i < history.length || i === 0; i += 30)
-    send(sock, { type: 'history', runId, final: i + 30 >= history.length, samples: history.slice(i, i + 30) });
+  for (let i = 0; i < history.length || i === 0; i += 40)
+    send(sock, { type: 'history', runId, final: i + 40 >= history.length, samples: history.slice(i, i + 40) });
 });
 
 let last = Date.now();
