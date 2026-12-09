@@ -84,10 +84,46 @@ const chart = new Chart($('chart'), {
   },
 });
 
+// ── Zoom vertical del pH ─────────────────────────────────────
+// Con zoom: eje fijo en ZOOM_MIN–ZOOM_MAX; si el pH registrado sale de ahí, el eje se amplía hasta
+// cubrirlo (con un margen y redondeado a 0.5). Sin zoom: escala automática de Chart.js (2–9 sugerido).
+const ZOOM_MIN = 4, ZOOM_MAX = 8, ZOOM_MARGIN = 0.2;
+const storage = (() => { try { return window.localStorage; } catch { return null; } })();
+let phZoom = (() => { try { return storage && storage.getItem('phZoom') === '1'; } catch { return false; } })();
+
+function applyPhRange() {
+  const y = chart.options.scales.yPh;
+  if (!phZoom) {
+    y.min = undefined;
+    y.max = undefined;
+    return;
+  }
+  let lo = ZOOM_MIN, hi = ZOOM_MAX;
+  for (const p of chart.data.datasets[0].data) {
+    if (p.y === null) continue;
+    if (p.y - ZOOM_MARGIN < lo) lo = p.y - ZOOM_MARGIN;
+    if (p.y + ZOOM_MARGIN > hi) hi = p.y + ZOOM_MARGIN;
+  }
+  y.min = Math.max(0, Math.floor(lo * 2) / 2);
+  y.max = Math.min(14, Math.ceil(hi * 2) / 2);
+}
+
+function refreshChart() {
+  applyPhRange();
+  chart.update('none');
+}
+
+$('phZoom').checked = phZoom;
+$('phZoom').onchange = () => {
+  phZoom = $('phZoom').checked;
+  try { if (storage) storage.setItem('phZoom', phZoom ? '1' : '0'); } catch { /* sin almacenamiento */ }
+  refreshChart();
+};
+
 function clearChart() {
   chart.data.datasets.forEach((d) => (d.data = []));
   t0 = null;
-  chart.update('none');
+  refreshChart();
 }
 
 function pushPoint(t, ph) {
@@ -143,7 +179,7 @@ function onHistory(msg) {
   for (const s of samples) pushPoint(s[0], s[2]);
   const lastT = samples.length ? samples[samples.length - 1][0] : -Infinity;
   for (const p of live) if (p[0] > lastT) pushPoint(p[0], p[1]);
-  chart.update('none');
+  refreshChart();
 }
 
 function onStatus(st) {
@@ -155,7 +191,7 @@ function onStatus(st) {
   currentRunId = st.runId;
   if (st.logging && !historyBuf) {
     pushPoint(st.s.t, st.s.ph);
-    chart.update('none');
+    refreshChart();
   }
 
   // Encabezado

@@ -10,6 +10,8 @@ public:
 
   void begin() {
     analogReadResolution(12);
+    // Core 3.x: el pin debe estar configurado como ADC (primera lectura) antes de fijar la atenuación.
+    (void)analogReadMilliVolts(pin_);
     analogSetPinAttenuation(pin_, ADC_11db);
   }
 

@@ -3,6 +3,8 @@
 #include <WiFi.h>
 
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 
 #include "comm/PanelJson.h"
 #include "config/Network.h"
@@ -62,6 +64,7 @@ void ReactorApp::begin() {
   else
     Serial.printf("[reactor] AP \"%s\" en http://%s\n", secrets::kApSsid,
                   WiFi.softAPIP().toString().c_str());
+  Serial.println("[reactor] consola serie: escribir 'ayuda'");
 }
 
 void ReactorApp::loadSettings() {
@@ -148,6 +151,62 @@ void ReactorApp::update() {
   if (sampleTimer_.due(now)) everySecond(now);
   if (calTimer_.due(now) || calDirty_) broadcastCalibration();
   sendHistoryToNewClients();
+  serviceConsole();
+}
+
+// ── Consola serie de diagnóstico ─────────────────────────────
+// Los comandos van por la MISMA cola que el panel: el controlador decide (y puede rechazar).
+void ReactorApp::printHelp() {
+  Serial.println("[consola] comandos: st | inicio | pausa | reset | prueba 1|0 | bomba a|b <s> | ayuda");
+}
+
+void ReactorApp::printStatus() {
+  // Nivel REAL de cada pin de relé (open-drain: 0 = activado; suelto = lo que fije el módulo).
+  const int pa = digitalRead(pins::kRelayPumpA), pb = digitalRead(pins::kRelayPumpB);
+  const int ps = digitalRead(pins::kRelayStirrer), pv = digitalRead(pins::kRelayValve);
+  const FaultFlags f = controller_.activeFaults();
+  Serial.printf("[st] estado=%s prueba=%d fallas=0x%02x bloquean=0x%02x rechazo='%s' receta='%s'\n",
+                stateName(controller_.state()), controller_.testMode() ? 1 : 0, f.bits,
+                controller_.blockingFaults().bits, rejectName(controller_.lastReject()),
+                recipeErrorName(controller_.lastRecipeError()));
+  Serial.printf("[st] reles: A=%d(pin %d) B=%d(pin %d) agitador=%d(pin %d) valvula=%d(pin %d)\n",
+                pumpA_.running() ? 1 : 0, pa, pumpB_.running() ? 1 : 0, pb, stirrer_.isOn() ? 1 : 0,
+                ps, outletValve_.isOpen() ? 1 : 0, pv);
+  Serial.printf("[st] caudal calibrado A=%.3f B=%.3f L/min | bombeado %.0f s, efluente %.2f L\n",
+                pumpA_.ratedFlowLpm(), pumpB_.ratedFlowLpm(), controller_.pumpedMs() / 1000.0f,
+                pumpA_.dispensedLiters() + pumpB_.dispensedLiters());
+  Serial.printf("[st] pH: modulo=%.3f V calibrado=%d pH=%.2f | T=%.1f C\n", ph_.volts(),
+                ph_.calibrated() ? 1 : 0, ph_.healthy() ? ph_.ph() : NAN,
+                temps_.tempC(TempRole::Reactor));
+#if !defined(SIMULATION) && REACTOR_TEMPERATURE
+  Serial.printf("[st] DHT11: errores de lectura=%lu\n", static_cast<unsigned long>(dht_.errorCount()));
+#endif
+}
+
+void ReactorApp::serviceConsole() {
+  if (!console_.poll()) return;
+  const char* l = console_.line();
+  Serial.printf("> %s\n", l);
+  if (std::strcmp(l, "st") == 0) {
+    printStatus();
+  } else if (std::strcmp(l, "inicio") == 0) {
+    queue_.push(Command::of(CommandType::Start));
+  } else if (std::strcmp(l, "pausa") == 0) {
+    queue_.push(Command::of(CommandType::PauseStop));
+  } else if (std::strcmp(l, "reset") == 0) {
+    queue_.push(Command::of(CommandType::Reset));
+  } else if (std::strncmp(l, "prueba ", 7) == 0) {
+    CalArgs a;
+    a.value = l[7] == '1' ? 1.0f : 0.0f;
+    queue_.push(Command::withCal(CommandType::SetTestMode, a));
+  } else if (std::strncmp(l, "bomba ", 6) == 0 && (l[6] == 'a' || l[6] == 'b')) {
+    CalArgs a;
+    a.target = l[6] == 'a' ? 0 : 1;
+    a.seconds = static_cast<float>(std::atof(l + 7));
+    queue_.push(Command::withCal(CommandType::CalibratePump, a));
+  } else {
+    printHelp();
+  }
 }
 
 void ReactorApp::updateSensors(uint32_t nowMs) {

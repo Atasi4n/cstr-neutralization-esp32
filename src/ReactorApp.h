@@ -9,6 +9,7 @@
 #include <LittleFS.h>
 
 #include "comm/CommandQueue.h"
+#include "comm/SerialConsole.h"
 #include "comm/WebPanel.h"
 #include "config/Constants.h"
 #include "config/Features.h"
@@ -49,6 +50,9 @@ private:
   void updateSensors(uint32_t nowMs);
   void everySecond(uint32_t nowMs);
   void sendHistoryToNewClients();
+  void serviceConsole();
+  void printStatus();
+  void printHelp();
   void broadcastCalibration(int32_t clientId = -1);  // -1 = todos
   Sample buildSample(uint32_t nowMs) const;
   void loadSettings();
@@ -104,6 +108,7 @@ private:
   DataLogger logger_{LittleFS};
   SettingsStore settings_;
   CalibrationBook calBook_;
+  SerialConsole console_;
 
   PeriodicTimer controlTimer_{constants::kControlPeriodMs};
   PeriodicTimer sensorTimer_{constants::kSensorPeriodMs};

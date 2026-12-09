@@ -16,7 +16,7 @@ El panel web es el **único control**: no hay botones físicos ni interruptor ge
 | Avisos | Banda roja: fallas activas, o motivo de inicio bloqueado. Banda amarilla: bombas o pH sin calibrar, caudales A/B distintos |
 | Control | Inicio, Pausa/Stop, Reset; tiempo bombeado y restante |
 | Métricas | pH con el color esperado de la col morada, temperatura (DHT11), caudales A/B, válvula de salida, agitador |
-| Gráfico | pH en función del tiempo de la corrida actual; enlace al CSV |
+| Gráfico | pH en función del tiempo de la corrida actual; casilla **Zoom pH 4–8** (eje fijo en 4–8 que se amplía solo si el pH sale de ese rango; se recuerda en cada navegador); enlace al CSV |
 | Receta | Duración y concentraciones, vista previa (caudales medidos, τ, consumos, estequiometría), Aplicar / Descartar |
 | Corridas guardadas | Últimas 10 corridas en CSV para descargar |
 | Calibración | Caudal de las bombas y sonda de pH (solo en espera) |
