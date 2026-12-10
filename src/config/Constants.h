@@ -20,6 +20,8 @@ constexpr uint32_t kSensorStaleMs = 10000;        // pH sin lectura válida > N 
 constexpr float kEffluentFaultFraction = 0.9f;    // efluente >= 90 % del botellón = falla
 constexpr uint32_t kMaxRunDurationS = 24UL * 3600UL;
 constexpr uint32_t kMaxCalibrationS = 600;        // corrida de calibración de bomba
+// Prueba de componentes: si nadie toca un relé en este tiempo, se apaga todo (panel cerrado, etc.).
+constexpr uint32_t kManualTimeoutMs = 10UL * 60UL * 1000UL;
 // Diferencia de caudal entre bombas A y B a partir de la cual el panel avisa.
 constexpr float kFlowImbalanceWarn = 0.05f;       // 5 %
 

@@ -157,7 +157,8 @@ void ReactorApp::update() {
 // ── Consola serie de diagnóstico ─────────────────────────────
 // Los comandos van por la MISMA cola que el panel: el controlador decide (y puede rechazar).
 void ReactorApp::printHelp() {
-  Serial.println("[consola] comandos: st | inicio | pausa | reset | prueba 1|0 | bomba a|b <s> | ayuda");
+  Serial.println("[consola] comandos: st | inicio | pausa | reset | prueba 1|0 | bomba a|b <s> |"
+                 " rele a|b|ag|va|todos 1|0 | ayuda");
 }
 
 void ReactorApp::printStatus() {
@@ -199,6 +200,24 @@ void ReactorApp::serviceConsole() {
     CalArgs a;
     a.value = l[7] == '1' ? 1.0f : 0.0f;
     queue_.push(Command::withCal(CommandType::SetTestMode, a));
+  } else if (std::strncmp(l, "rele ", 5) == 0) {
+    // rele <a|b|ag|va|todos> <1|0>  (prueba de componentes)
+    const char* arg = l + 5;
+    uint8_t mask = 0;
+    if (std::strncmp(arg, "todos ", 6) == 0) mask = kRelayAll;
+    else if (std::strncmp(arg, "ag ", 3) == 0) mask = kRelayStirrer;
+    else if (std::strncmp(arg, "va ", 3) == 0) mask = kRelayValve;
+    else if (std::strncmp(arg, "a ", 2) == 0) mask = kRelayPumpA;
+    else if (std::strncmp(arg, "b ", 2) == 0) mask = kRelayPumpB;
+    const char* sp = std::strrchr(arg, ' ');
+    if (mask == 0 || sp == nullptr) {
+      printHelp();
+      return;
+    }
+    CalArgs a;
+    a.target = mask;
+    a.value = sp[1] == '1' ? 1.0f : 0.0f;
+    queue_.push(Command::withCal(CommandType::ManualSet, a));
   } else if (std::strncmp(l, "bomba ", 6) == 0 && (l[6] == 'a' || l[6] == 'b')) {
     CalArgs a;
     a.target = l[6] == 'a' ? 0 : 1;
@@ -291,6 +310,9 @@ void ReactorApp::everySecond(uint32_t nowMs) {
   v.temperature = features::kTemperature;
   v.valveOpen = outletValve_.isOpen();
   v.stirrerOn = stirrer_.isOn();
+  v.pumpAOn = pumpA_.running();
+  v.pumpBOn = pumpB_.running();
+  v.manualRemainingMs = controller_.manualRemainingMs(nowMs);
   v.pumpsCalibrated = pumpA_.calibration().valid() && pumpB_.calibration().valid() &&
                       pumpSaved_[0] && pumpSaved_[1];
   v.phCalibrated = ph_.calibration().valid();

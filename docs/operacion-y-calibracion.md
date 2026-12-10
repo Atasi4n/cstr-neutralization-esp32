@@ -46,7 +46,24 @@ El panel web es el **único control**: no hay botones físicos ni interruptor ge
   cero el efluente acumulado.
 - En **En espera**, una falla **no** lleva a FALLA: solo bloquea el inicio.
 
-### 2.1 Modo prueba (sin pH)
+### 2.1 Prueba de componentes (relés a mano)
+
+Para revisar el cableado y la alimentación de cada carga: enlace **Prueba de componentes** arriba del panel
+(página `componentes.html`). Desde ahí se enciende y apaga cada relé por separado, varios seleccionados a la
+vez o todos juntos, y se ve el estado de cada uno.
+
+- Solo funciona **en espera**. Mientras haya algo encendido, el estado es **Prueba de componentes** y no se
+  puede iniciar una corrida.
+- Cada relé es independiente: la válvula **no** se abre sola con las bombas.
+- Todo se apaga al apagar el último relé, con **Apagar todos**, con **Apagar todo** (Pausa) en el panel, o
+  **solo tras 10 min** sin tocar ningún relé.
+- No hay protecciones de pH ni de nivel: probar primero sin líquido o con agua.
+- Diagnóstico de la fuente: si con un relé suena el clack y con **Encender todos** no, la alimentación de 5 V
+  de las bobinas (JD-VCC) es débil.
+
+También desde la consola serie: `rele a|b|ag|va|todos 1|0`.
+
+### 2.2 Modo prueba (sin pH)
 
 Para probar bombas, válvula y agitador **antes de calibrar el pH** (o con la sonda desconectada): en
 *Control*, marcar **Modo prueba** (pide confirmación). Con el modo prueba:

@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prueba de componentes</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --text: #1d2330; --muted: #667085; --line: #e3e6eb;
+    --accent: #5b3cc4; --ok: #1f8a4c; --warn: #b7791f; --bad: #c62828; --btn-text: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #12151b; --card: #1b1f27; --text: #e6e8ec; --muted: #98a2b3; --line: #2b313c;
+      --accent: #9b84f0; --ok: #4cc283; --warn: #e0a84a; --bad: #ef6b6b; --btn-text: #12151b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+           padding: 12px 16px; background: var(--card); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 17px; margin: 0; flex: 1 1 auto; }
+  .badge { padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 600;
+           background: var(--line); color: var(--text); white-space: nowrap; }
+  .badge.running { background: var(--ok); color: var(--btn-text); }
+  .badge.paused, .badge.stopped { background: var(--warn); color: var(--btn-text); }
+  .badge.fault { background: var(--bad); color: var(--btn-text); }
+  .badge.sim, .badge.calibrating, .badge.manual { background: var(--accent); color: var(--btn-text); }
+  .conn { font-size: 13px; color: var(--muted); }
+  .conn.off { color: var(--bad); font-weight: 600; }
+  main { max-width: 760px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+  .banner { padding: 10px 14px; border-radius: 8px; background: var(--warn); color: var(--btn-text);
+            font-weight: 600; }
+  .hidden { display: none !important; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .card h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+             margin: 0 0 10px; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: 10px 16px;
+           cursor: pointer; background: var(--accent); color: var(--btn-text); min-width: 110px; }
+  button.on { background: var(--ok); }
+  button.off { background: var(--bad); }
+  button.secondary { background: var(--line); color: var(--text); }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  .relay { display: grid; grid-template-columns: auto 1fr auto auto; gap: 10px 14px; align-items: center;
+           padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .relay:last-of-type { border-bottom: 0; }
+  .relay input { width: 20px; height: 20px; }
+  .relay .name { font-weight: 600; }
+  .relay .pin { font-size: 12px; color: var(--muted); }
+  .pill { padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600;
+          background: var(--line); color: var(--muted); min-width: 92px; text-align: center; }
+  .pill.lit { background: var(--ok); color: var(--btn-text); }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
+  .msg { color: var(--muted); font-size: 13px; }
+  .msg.bad { color: var(--bad); font-weight: 600; }
+  .note { font-size: 13px; color: var(--muted); margin: 0; }
+  .note li { margin: 3px 0; }
+  a { color: var(--accent); }
+  @media (max-width: 480px) {
+    .relay { grid-template-columns: auto 1fr auto; }
+    .relay .pill { grid-column: 2; justify-self: start; }
+    .relay button { grid-column: 3; grid-row: 1 / span 2; }
+    .row button { flex: 1 1 140px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Prueba de componentes</h1>
+  <span id="simBadge" class="badge sim hidden">SIMULACIÓN</span>
+  <span id="stateBadge" class="badge">—</span>
+  <span id="conn" class="conn off">sin conexión</span>
+  <a href="./">← Panel</a>
+</header>
+
+<main>
+  <div id="busyBanner" class="banner hidden">Hay una corrida o una calibración en curso: la prueba de
+    componentes solo funciona con el reactor en espera.</div>
+
+  <section class="card">
+    <h2>Relés</h2>
+    <div class="relay" data-relay="a">
+      <input type="checkbox" aria-label="Seleccionar bomba A">
+      <div><div class="name">Bomba A (ácido)</div><div class="pin">Relé 1 · GPIO23</div></div>
+      <span class="pill">—</span>
+      <button type="button">Encender</button>
+    </div>
+    <div class="relay" data-relay="b">
+      <input type="checkbox" aria-label="Seleccionar bomba B">
+      <div><div class="name">Bomba B (bicarbonato)</div><div class="pin">Relé 2 · GPIO22</div></div>
+      <span class="pill">—</span>
+      <button type="button">Encender</button>
+    </div>
+    <div class="relay" data-relay="stirrer">
+      <input type="checkbox" aria-label="Seleccionar agitador">
+      <div><div class="name">Agitador</div><div class="pin">Relé 3 · GPIO21</div></div>
+      <span class="pill">—</span>
+      <button type="button">Encender</button>
+    </div>
+    <div class="relay" data-relay="valve">
+      <input type="checkbox" aria-label="Seleccionar válvula">
+      <div><div class="name">Válvula de salida</div><div class="pin">Relé 4 · GPIO19</div></div>
+      <span class="pill">—</span>
+      <button type="button">Encender</button>
+    </div>
+
+    <div class="row">
+      <button type="button" id="btnSelOn" class="on">Encender seleccionados</button>
+      <button type="button" id="btnSelOff" class="secondary">Apagar seleccionados</button>
+    </div>
+    <div class="row">
+      <button type="button" id="btnAllOn" class="on">Encender todos</button>
+      <button type="button" id="btnAllOff" class="off">Apagar todos</button>
+      <span id="msg" class="msg"></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Cómo funciona</h2>
+    <ul class="note">
+      <li>Solo con el reactor <b>en espera</b>. Mientras haya algo encendido, el estado es
+        <b>Prueba de componentes</b> y no se puede iniciar una corrida.</li>
+      <li>Cada relé es independiente: aquí la válvula <b>no</b> se abre sola con las bombas.</li>
+      <li>Todo se apaga al apagar el último relé, con <b>Apagar todos</b>, con Pausa en el panel o
+        <b>solo, tras 10 min</b> sin cambios (<span id="autoOff">—</span>).</li>
+      <li>Para ver si la fuente aguanta, prueba un relé por vez y luego <b>Encender todos</b>: si con uno
+        suena el clack y con todos no, la alimentación de 5 V de las bobinas es débil.</li>
+    </ul>
+  </section>
+</main>
+
+<script src="componentes.js"></script>
+</body>
+</html>

@@ -54,6 +54,7 @@ void test_status_json() {
   v.phVolts = NAN;
   v.valveOpen = true;
   v.stirrerOn = true;
+  v.pumpAOn = true;
   char buf[2048];
   const size_t n = panel_json::status(buf, sizeof buf, v);
   TEST_ASSERT_TRUE(n > 0);
@@ -65,6 +66,8 @@ void test_status_json() {
   TEST_ASSERT_TRUE(contains(buf, "\"ph\":6.300"));
   TEST_ASSERT_TRUE(contains(buf, "\"valve\":true"));
   TEST_ASSERT_TRUE(contains(buf, "\"stirrer\":true"));
+  TEST_ASSERT_TRUE(contains(buf, "\"relays\":{\"a\":true,\"b\":false,\"stirrer\":true,\"valve\":true}"));
+  TEST_ASSERT_FALSE(contains(buf, "\"manualS\""));
   TEST_ASSERT_TRUE(contains(buf, "\"tR\":null"));
   TEST_ASSERT_FALSE(contains(buf, "co2"));
   TEST_ASSERT_FALSE(contains(buf, "simCtl"));  // build real: nada de simulación

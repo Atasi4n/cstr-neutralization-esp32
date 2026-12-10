@@ -153,7 +153,7 @@ de la calibración de cada bomba. Se puede guardar antes de calibrar las bombas;
 
 ## 5. Máquina de estados (`ReactorController`)
 
-`enum class State { Idle, Running, Paused, Stopped, Fault, Calibrating }` + `onEnter()`/`onExit()`.
+`enum class State { Idle, Running, Paused, Stopped, Fault, Calibrating, Manual }` + `onEnter()`/`onExit()`.
 
 | Estado | Evento | Siguiente | Acción |
 |---|---|---|---|
@@ -165,12 +165,13 @@ de la calibración de cada bomba. Se puede guardar antes de calibrar las bombas;
 | Running / Paused / Stopped | falla | Fault | Todo OFF inmediatamente (válvula cerrada) |
 | Stopped / Fault | `Reset` (falla resuelta) | Idle | Operador confirmó vaciado y rellenado |
 | Idle | `CalibratePump` (A o B, N s) | Calibrating | Solo esa bomba ON, válvula cerrada (se recoge en probeta); vuelve a Idle; `PauseStop` aborta |
+| Idle / Manual | `ManualSet` (máscara de relés, on/off) | Manual | Prueba de componentes: cada relé por separado (la válvula no acompaña a las bombas). Vuelve a Idle al apagar el último, con `PauseStop` o tras 10 min sin `ManualSet` |
 
 - La duración cuenta **tiempo de bombeo**, no tiempo de reloj.
 - En `Stopped` el registro y el agitador siguen ~2 min.
 - Orden en cada `update()`: **1) seguridad → 2) comandos de la cola → 3) lógica del estado**.
-- **Fallas en `Idle`** no pasan a `Fault`: solo bloquean el inicio. **En `Calibrating`** se ignoran (el pH puede
-  no estar calibrado aún).
+- **Fallas en `Idle`** no pasan a `Fault`: solo bloquean el inicio. **En `Calibrating` y `Manual`** se ignoran
+  (no hay corrida y el pH puede no estar calibrado aún).
 - **`Reset` ignora `EffluentFull`**: Reset = el operador vació el botellón; los totales vuelven a cero.
 - **Modo prueba** (`SetTestMode`, solo en `Idle`, **no persiste**: se apaga al reiniciar): el controlador
   ignora las fallas de pH (`kPhFaultBits`: `PhStale` y `PhNotCalibrated`) para iniciar, correr y hacer Reset.
@@ -243,7 +244,7 @@ cstr-neutralization-esp32/
 │   ├── data/     DataLogger, SettingsStore, Sample.h
 │   ├── sim/      SimulatedReactor, SimFaults.h (solo con -DSIMULATION y en native)
 │   └── util/     MedianFilter.h, PeriodicTimer.h, JsonWriter.h, Dht11Decoder.h
-├── data/         index.html, app.js, chart.umd.min.js.gz   (→ LittleFS)
+├── data/         index.html, app.js, componentes.html/.js, chart.umd.min.js.gz   (→ LittleFS)
 ├── test/         test_state_machine/, test_calculator/, test_calibration/, test_panel_sim/, test_dht11/
 └── tools/        panel-mock.mjs (panel sin ESP32)
 ```
@@ -273,7 +274,7 @@ Comandos: `pio run`, `pio run -t upload`, `pio device monitor`, `pio run -t uplo
 
 ## 11. Estado de la implementación
 
-`esp32dev` y `sim` compilan; **64 pruebas** pasan en `env:native`; el panel está probado contra
+`esp32dev` y `sim` compilan; **69 pruebas** pasan en `env:native`; el panel está probado contra
 `tools/panel-mock.mjs`. **Nada probado aún en un ESP32 real.**
 
 ### Decisiones de implementación
@@ -298,9 +299,12 @@ Comandos: `pio run`, `pio run -t upload`, `pio device monitor`, `pio run -t uplo
 
 ### API del panel
 
-WebSocket `/ws`: `status` (1 Hz), `cal` (cada 2 s y al cambiar), `history` (al conectar, `[t, pumped, pH, tR]`).
+WebSocket `/ws`: `status` (1 Hz; incluye `relays {a,b,stirrer,valve}` y, en `Manual`, `manualS`), `cal` (cada 2 s y
+al cambiar), `history` (al conectar, `[t, pumped, pH, tR]`). Páginas: `index.html` (panel) y `componentes.html`
+(prueba de componentes, con su `componentes.js`).
 REST: `GET/POST /api/recipe`, `POST /api/recipe/preview` (`valid` = se puede iniciar, `applicable` = se puede
-guardar), `POST /api/cmd/{start,pause,reset}`, `POST /api/cmd/testmode {on}`, `GET /api/run.csv`,
+guardar), `POST /api/cmd/{start,pause,reset}`, `POST /api/cmd/testmode {on}`,
+`POST /api/manual {relays: ["a","b","stirrer","valve"] | "all", on}` (prueba de componentes), `GET /api/run.csv`,
 `GET /api/runs`, `GET /runs/<archivo>`,
 `POST /api/cal/pump/run {pump, seconds}`, `POST /api/cal/pump/save {pump, seconds, ml}`,
 `POST /api/cal/pump/clear {pump}`, `POST /api/cal/ph/{capture,save,clear}`,

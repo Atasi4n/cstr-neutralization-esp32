@@ -98,6 +98,29 @@ void WebPanel::setupRoutes() {
   server_.on("/api/cmd/reset", HTTP_POST, [this](AsyncWebServerRequest* req) {
     pushCommand(req, Command::of(CommandType::Reset));
   });
+  // Prueba de componentes: {"relays":["a","b","stirrer","valve"],"on":true}. "relays":"all" = todos.
+  // Solo en espera o ya en prueba; el controlador decide (y vuelve a espera al apagar todo).
+  addJsonRoute("/api/manual", [this](AsyncWebServerRequest* req, JsonVariant& json) {
+    uint8_t mask = 0;
+    if (json["relays"].is<const char*>() && std::strcmp(json["relays"] | "", "all") == 0) {
+      mask = kRelayAll;
+    } else {
+      for (JsonVariant r : json["relays"].as<JsonArray>()) {
+        const char* n = r | "";
+        if (std::strcmp(n, "a") == 0) mask |= kRelayPumpA;
+        else if (std::strcmp(n, "b") == 0) mask |= kRelayPumpB;
+        else if (std::strcmp(n, "stirrer") == 0) mask |= kRelayStirrer;
+        else if (std::strcmp(n, "valve") == 0) mask |= kRelayValve;
+        else return badRequest(req, "rele invalido");
+      }
+    }
+    if (mask == 0) return badRequest(req, "sin reles");
+    CalArgs a;
+    a.target = mask;
+    a.value = (json["on"] | false) ? 1.0f : 0.0f;
+    pushCommand(req, Command::withCal(CommandType::ManualSet, a));
+  });
+
   // {"on":true} modo prueba: corre sin vigilar el pH (solo en espera; se apaga al reiniciar).
   addJsonRoute("/api/cmd/testmode", [this](AsyncWebServerRequest* req, JsonVariant& json) {
     CalArgs a;

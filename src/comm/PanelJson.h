@@ -28,6 +28,9 @@ struct StatusView {
   bool temperature;   // hay medición de temperatura (features::kTemperature)
   bool valveOpen;     // válvula de salida de líquido
   bool stirrerOn;
+  bool pumpAOn;
+  bool pumpBOn;
+  uint32_t manualRemainingMs;  // state == Manual: apagado automático
   bool pumpsCalibrated;
   bool phCalibrated;
   float phVolts;      // voltaje del módulo de pH (ya multiplicado por el divisor)

@@ -29,6 +29,11 @@ let testMode = false; // modo prueba: el pH no bloquea
 const pumps = { A: { lpm: 0.25, saved: false }, B: { lpm: 0.25, saved: false } };
 const phCal = { valid: false, saved: false, slope: -0.18, offset: 3.76, tcal: 25, points: [] };
 let calRun = null; // {pump, seconds, endsAt}
+// Prueba de componentes (estado 'manual'): relés encendidos a mano.
+const relays = { a: false, b: false, stirrer: false, valve: false };
+let manualLast = 0;
+const MANUAL_TIMEOUT_MS = 10 * 60 * 1000;
+const allRelaysOff = () => { for (const k in relays) relays[k] = false; };
 
 function plan(r) {
   const qa = pumps.A.lpm, qb = pumps.B.lpm, q = qa + qb, durMin = r.durationS / 60;
@@ -83,11 +88,20 @@ function command(c, args = {}) {
     if (state === 'running') state = 'paused';
     else if (state === 'paused') { state = 'stopped'; endedAt = Date.now(); }
     else if (state === 'calibrating') { state = 'idle'; calRun = null; }
+    else if (state === 'manual') { state = 'idle'; allRelaysOff(); }
     else reject = 'no permitido en este estado';
   } else if (c === 'reset') {
     if (!['stopped', 'fault'].includes(state)) { reject = 'no permitido en este estado'; return; }
     if (active.length) { reject = 'falla activa'; return; }
     state = 'idle'; a = b = 0; pumpedMs = 0; latched = [];
+  } else if (c === 'manual') {
+    if (!['idle', 'manual'].includes(state)) { reject = 'no permitido en este estado'; return; }
+    const keys = args.relays === 'all' ? Object.keys(relays) : (args.relays || []);
+    if (!keys.length || keys.some((k) => !(k in relays))) { reject = 'parametros invalidos'; return; }
+    if (state === 'idle') { if (!args.on) return; state = 'manual'; allRelaysOff(); }
+    for (const k of keys) relays[k] = !!args.on;
+    manualLast = Date.now();
+    if (!Object.values(relays).some(Boolean)) state = 'idle';
   } else if (c === 'testmode') {
     if (state !== 'idle') { reject = 'no permitido en este estado'; return; }
     testMode = !!args.on;
@@ -118,18 +132,22 @@ function fitLine(points) {
 }
 
 const on = () => state === 'running';
-const flowA = () => (on() || (state === 'calibrating' && calRun.pump === 'A') ? pumps.A.lpm : 0);
-const flowB = () => (on() || (state === 'calibrating' && calRun.pump === 'B') ? pumps.B.lpm : 0);
+const flowA = () => (on() || (state === 'calibrating' && calRun.pump === 'A') || (state === 'manual' && relays.a) ? pumps.A.lpm : 0);
+const flowB = () => (on() || (state === 'calibrating' && calRun.pump === 'B') || (state === 'manual' && relays.b) ? pumps.B.lpm : 0);
 
 function step(dtMs) {
   const dt = (dtMs * SPEEDUP) / 60000; // min de modelo
   if (state === 'calibrating' && Date.now() >= calRun.endsAt) { state = 'idle'; calRun = null; }
+  if (state === 'manual' && Date.now() - manualLast >= MANUAL_TIMEOUT_MS) { state = 'idle'; allRelaysOff(); }
   const f = faults();
   if (f.length && ['running', 'paused', 'stopped'].includes(state)) {
     latched = f; state = 'fault'; endedAt = Date.now();
   }
   // Solo entra líquido al reactor con la válvula abierta (running).
-  const qa = on() ? pumps.A.lpm : 0, qb = on() ? pumps.B.lpm : 0, q = qa + qb;
+  const feeding = on() || (state === 'manual' && relays.valve);
+  const qa = feeding && (on() || relays.a) ? pumps.A.lpm : 0;
+  const qb = feeding && (on() || relays.b) ? pumps.B.lpm : 0;
+  const q = qa + qb;
   if (state === 'running') {
     pumpedMs += dtMs * SPEEDUP;
     if (pumpedMs >= recipe.durationS * 1000) { pumpedMs = recipe.durationS * 1000; state = 'stopped'; endedAt = Date.now(); }
@@ -166,9 +184,12 @@ function status() {
   if (history.length > 600) history.shift();
   const st = { type: 'status', runId, runNumber, state, pumpedS: pumpedMs / 1000,
            remainingS: Math.max(0, recipe.durationS - pumpedMs / 1000), logging: logging(),
-           faults: faults(), latched, testMode, reject, recipeError, sim: true, temp: true, valve: state === 'running',
-           stirrer: stirrerOn(), pumpsCal: pumps.A.saved && pumps.B.saved, phCal: phCal.valid, phVolts: volts,
+           faults: faults(), latched, testMode, reject, recipeError, sim: true, temp: true,
+           valve: state === 'running' || (state === 'manual' && relays.valve),
+           stirrer: stirrerOn() || (state === 'manual' && relays.stirrer), pumpsCal: pumps.A.saved && pumps.B.saved, phCal: phCal.valid, phVolts: volts,
            simCtl: { ...sim }, s };
+  st.relays = { a: st.s.qA > 0, b: st.s.qB > 0, stirrer: st.stirrer, valve: st.valve };
+  if (state === 'manual') st.manualS = Math.max(0, (MANUAL_TIMEOUT_MS - (Date.now() - manualLast)) / 1000);
   if (state === 'calibrating')
     st.cal = { pump: calRun.pump, seconds: calRun.seconds, remainingS: Math.max(0, (calRun.endsAt - Date.now()) / 1000) };
   return st;
@@ -213,6 +234,7 @@ const server = createServer(async (req, res) => {
   if (p === '/api/recipe/preview' && post) return json(res, 200, recipeJson({ ...recipe, ...(await jsonBody(req)) }));
   const m = p.match(/^\/api\/cmd\/(start|pause|reset)$/);
   if (m && post) return queued(res, () => command(m[1]));
+  if (p === '/api/manual' && post) { const j = await jsonBody(req); return queued(res, () => command('manual', j)); }
   if (p === '/api/cmd/testmode' && post) { const j = await jsonBody(req); return queued(res, () => command('testmode', j)); }
 
   // Calibración

@@ -8,7 +8,7 @@ const MAX_POINTS = 7200; // 2 h a 1 Hz en el navegador (el ESP32 solo guarda 10 
 
 const STATE_TEXT = {
   idle: 'En espera', running: 'En marcha', paused: 'En pausa', stopped: 'Detenido', fault: 'FALLA',
-  calibrating: 'Calibrando bomba',
+  calibrating: 'Calibrando bomba', manual: 'Prueba de componentes',
 };
 
 let lastStatus = null;
@@ -223,9 +223,9 @@ function onStatus(st) {
   // Botones
   const connected = ws && ws.readyState === WebSocket.OPEN;
   $('btnStart').disabled = !connected || !['idle', 'paused'].includes(st.state);
-  $('btnPause').disabled = !connected || !['running', 'paused', 'calibrating'].includes(st.state);
-  $('btnPause').textContent =
-    st.state === 'paused' ? 'Stop' : st.state === 'calibrating' ? 'Abortar' : 'Pausa';
+  $('btnPause').disabled = !connected || !['running', 'paused', 'calibrating', 'manual'].includes(st.state);
+  $('btnPause').textContent = st.state === 'paused' ? 'Stop' : st.state === 'calibrating' ? 'Abortar'
+    : st.state === 'manual' ? 'Apagar todo' : 'Pausa';
   $('btnReset').disabled = !connected || !['stopped', 'fault'].includes(st.state);
   $('testMode').disabled = !connected || st.state !== 'idle';
   if (document.activeElement !== $('testMode')) $('testMode').checked = st.testMode === true;

@@ -107,7 +107,7 @@ El panel no necesita internet: Chart.js se sirve comprimido desde el propio ESP3
 ## 5. Pruebas y herramientas en la PC
 
 ```bash
-pio test -e native              # 64 pruebas de la lógica (necesita gcc)
+pio test -e native              # 69 pruebas de la lógica (necesita gcc)
 node tools/panel-mock.mjs       # panel simulado en http://localhost:8080 (sin ESP32)
 ```
 

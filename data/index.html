@@ -28,7 +28,7 @@
   .badge.running { background: var(--ok); color: var(--btn-text); }
   .badge.paused, .badge.stopped { background: var(--warn); color: var(--btn-text); }
   .badge.fault { background: var(--bad); color: var(--btn-text); }
-  .badge.sim, .badge.calibrating { background: var(--accent); color: var(--btn-text); }
+  .badge.sim, .badge.calibrating, .badge.manual { background: var(--accent); color: var(--btn-text); }
   .conn { font-size: 13px; color: var(--muted); }
   .conn.off { color: var(--bad); font-weight: 600; }
   main { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid;
@@ -102,6 +102,7 @@
   <span id="simBadge" class="badge sim hidden">SIMULACIÓN</span>
   <span id="stateBadge" class="badge">—</span>
   <span id="conn" class="conn off">sin conexión</span>
+  <a href="componentes.html">Prueba de componentes</a>
 </header>
 
 <main>

@@ -95,6 +95,13 @@ size_t status(char* buf, size_t cap, const StatusView& v) {
       .kvB("pumpsCal", v.pumpsCalibrated)
       .kvB("phCal", v.phCalibrated)
       .kvF("phVolts", v.phVolts, 4);
+  w.beginObject("relays")
+      .kvB("a", v.pumpAOn)
+      .kvB("b", v.pumpBOn)
+      .kvB("stirrer", v.stirrerOn)
+      .kvB("valve", v.valveOpen)
+      .endObject();
+  if (v.state == State::Manual) w.kvF("manualS", v.manualRemainingMs / 1000.0f, 0);
   if (v.state == State::Calibrating) {
     w.beginObject("cal")
         .kvS("pump", pumpName(v.calPump))

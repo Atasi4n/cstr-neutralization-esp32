@@ -10,6 +10,7 @@ const char* stateName(State s) {
     case State::Stopped: return "stopped";
     case State::Fault: return "fault";
     case State::Calibrating: return "calibrating";
+    case State::Manual: return "manual";
   }
   return "?";
 }
@@ -63,11 +64,11 @@ FaultFlags ReactorController::blockingFaults() const {
 
 void ReactorController::update(uint32_t nowMs) {
   // 1) Seguridad. En Idle todo está apagado: las fallas solo bloquean el inicio.
-  //    Calibrando no importan (el pH puede no estar calibrado y no hay corrida).
-  //    En modo prueba se ignoran las fallas de pH.
+  //    Calibrando o probando componentes no importan (no hay corrida; el pH puede no estar
+  //    calibrado). En modo prueba se ignoran las fallas de pH.
   active_ = safety_.evaluate(nowMs);
   const FaultFlags blocking = blockingFaults();
-  if (blocking.any() && state_ != State::Calibrating) {
+  if (blocking.any() && state_ != State::Calibrating && state_ != State::Manual) {
     if (state_ == State::Fault) {
       latched_.merge(blocking);
     } else if (state_ != State::Idle) {
@@ -90,6 +91,7 @@ void ReactorController::update(uint32_t nowMs) {
   }
   if (state_ == State::Calibrating && calibrationRemainingMs(nowMs) == 0)
     transitionTo(State::Idle, nowMs);
+  if (state_ == State::Manual && manualRemainingMs(nowMs) == 0) transitionTo(State::Idle, nowMs);
   if (state_ == State::Stopped && act_.stirrer.isOn() && nowMs - endedAtMs_ >= cfg_.tailMs)
     act_.stirrer.off();
 
@@ -136,7 +138,8 @@ void ReactorController::handle(const Command& cmd, uint32_t nowMs) {
     case CommandType::PauseStop:
       if (state_ == State::Running) transitionTo(State::Paused, nowMs);
       else if (state_ == State::Paused) transitionTo(State::Stopped, nowMs);
-      else if (state_ == State::Calibrating) transitionTo(State::Idle, nowMs);  // abortar
+      else if (state_ == State::Calibrating || state_ == State::Manual)
+        transitionTo(State::Idle, nowMs);  // abortar: todo apagado
       else lastReject_ = Reject::WrongState;
       return;
 
@@ -185,6 +188,27 @@ void ReactorController::handle(const Command& cmd, uint32_t nowMs) {
       testMode_ = cmd.cal.value != 0.0f;
       return;
 
+    case CommandType::ManualSet: {
+      if (state_ != State::Idle && state_ != State::Manual) {
+        lastReject_ = Reject::WrongState;
+        return;
+      }
+      const uint8_t mask = cmd.cal.target;
+      if (mask == 0 || (mask & ~kRelayAll) != 0) {
+        lastReject_ = Reject::InvalidArgs;
+        return;
+      }
+      const bool on = cmd.cal.value != 0.0f;
+      if (state_ == State::Idle) {
+        if (!on) return;  // ya está todo apagado
+        transitionTo(State::Manual, nowMs);
+      }
+      applyManual(mask, on);
+      manualLastMs_ = nowMs;
+      if (!anyActuatorOn()) transitionTo(State::Idle, nowMs);  // todo apagado: fin de la prueba
+      return;
+    }
+
     case CommandType::CalibratePump:
       if (state_ != State::Idle) {
         lastReject_ = Reject::WrongState;
@@ -211,6 +235,26 @@ PumpActuator* ReactorController::pumpById(uint8_t id) const {
     case 1: return &act_.pumpB;
   }
   return nullptr;
+}
+
+uint32_t ReactorController::manualRemainingMs(uint32_t nowMs) const {
+  if (state_ != State::Manual) return 0;
+  const uint32_t elapsed = nowMs - manualLastMs_;
+  return elapsed >= constants::kManualTimeoutMs ? 0 : constants::kManualTimeoutMs - elapsed;
+}
+
+// Prueba de componentes: cada relé por separado, sin las reglas de la corrida (la válvula no
+// acompaña a las bombas). Sirve para revisar el cableado y la alimentación de cada carga.
+void ReactorController::applyManual(uint8_t mask, bool on) {
+  if (mask & kRelayPumpA) on ? act_.pumpA.start() : act_.pumpA.stop();
+  if (mask & kRelayPumpB) on ? act_.pumpB.start() : act_.pumpB.stop();
+  if (mask & kRelayStirrer) on ? act_.stirrer.on() : act_.stirrer.off();
+  if (mask & kRelayValve) on ? act_.outletValve.open() : act_.outletValve.close();
+}
+
+bool ReactorController::anyActuatorOn() const {
+  return act_.pumpA.running() || act_.pumpB.running() || act_.stirrer.isOn() ||
+         act_.outletValve.isOpen();
 }
 
 uint32_t ReactorController::calibrationRemainingMs(uint32_t nowMs) const {
@@ -263,11 +307,15 @@ void ReactorController::onEnter(State s, uint32_t nowMs) {
       calStartMs_ = nowMs;
       pumpById(cal_.target)->start();
       break;
+    case State::Manual:
+      allOff();  // se parte de todo apagado; ManualSet enciende lo pedido
+      manualLastMs_ = nowMs;
+      break;
   }
 }
 
 void ReactorController::onExit(State s, uint32_t) {
-  if (s == State::Calibrating) allOff();
+  if (s == State::Calibrating || s == State::Manual) allOff();
 }
 
 uint32_t ReactorController::remainingMs() const {
@@ -282,7 +330,8 @@ bool ReactorController::loggingActive(uint32_t nowMs) const {
     case State::Stopped:
     case State::Fault: return nowMs - endedAtMs_ < cfg_.tailMs;
     case State::Idle:
-    case State::Calibrating: return false;
+    case State::Calibrating:
+    case State::Manual: return false;
   }
   return false;
 }

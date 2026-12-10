@@ -10,7 +10,7 @@ C₆H₈O₇ + 3 NaHCO₃ → Na₃C₆H₅O₇ + 3 H₂O + 3 CO₂
 ```
 
 > **Estado:** el firmware está adaptado al **montaje real** (relés individuales, pH por el ADC interno,
-> DHT11), compila y las 64 pruebas de la lógica pasan. El panel está probado contra un servidor simulado.
+> DHT11), compila y las 69 pruebas de la lógica pasan. El panel está probado contra un servidor simulado.
 > **Todavía no se probó en un ESP32 real** (ver [docs/pendientes-implementacion.md](docs/pendientes-implementacion.md)).
 
 ---

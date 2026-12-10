@@ -7,11 +7,13 @@
 
 enum class CommandType : uint8_t {
   Start,         // Idle -> Running, Paused -> Running
-  PauseStop,     // Running -> Paused, Paused -> Stopped, Calibrating -> Idle (abortar)
+  PauseStop,     // Running -> Paused, Paused -> Stopped, Calibrating/Manual -> Idle (abortar)
   Reset,         // Stopped/Fault -> Idle (operador vació y rellenó)
   SetRecipe,     // solo en Idle
   CalibratePump, // Idle -> Calibrating: una bomba encendida durante cal.seconds
   SetTestMode,   // solo en Idle. cal.value != 0: modo prueba (corre sin vigilar el pH)
+  ManualSet,     // prueba de componentes (Idle/Manual): cal.target = máscara de relés
+                 // (kRelayPumpA|B|Stirrer|Valve), cal.value != 0 enciende, 0 apaga
 
   // Configuración (solo en Idle). El controlador las reenvía a su ConfigHandler.
   PumpCalSet,    // cal.target, cal.seconds, cal.value = mL recogidos -> caudal de la bomba
@@ -20,6 +22,13 @@ enum class CommandType : uint8_t {
   PhCalSave,
   PhCalClear,
 };
+
+// Relés para ManualSet (máscara en CalArgs::target).
+constexpr uint8_t kRelayPumpA = 1u << 0;
+constexpr uint8_t kRelayPumpB = 1u << 1;
+constexpr uint8_t kRelayStirrer = 1u << 2;
+constexpr uint8_t kRelayValve = 1u << 3;
+constexpr uint8_t kRelayAll = kRelayPumpA | kRelayPumpB | kRelayStirrer | kRelayValve;
 
 // Argumentos de calibración/configuración.
 struct CalArgs {

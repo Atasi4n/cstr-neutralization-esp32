@@ -465,6 +465,91 @@ void test_reset_allowed_in_test_mode_without_ph() {
   TEST_ASSERT_EQUAL(State::Idle, rig->ctl.state());  // sin modo prueba vuelve a bloquear
 }
 
+// ── Prueba de componentes (estado Manual) ───────────────────
+static Command manual(uint8_t mask, bool on) {
+  CalArgs a;
+  a.target = mask;
+  a.value = on ? 1.0f : 0.0f;
+  return Command::withCal(CommandType::ManualSet, a);
+}
+
+void test_manual_turns_relays_on_individually() {
+  rig->queue.push(manual(kRelayStirrer, true));
+  rig->tick();
+  TEST_ASSERT_EQUAL(State::Manual, rig->ctl.state());
+  TEST_ASSERT_TRUE(rig->stirrer.isOn());
+  TEST_ASSERT_FALSE(rig->pumpA.running());
+  TEST_ASSERT_FALSE(rig->valve.isOpen());  // la válvula no acompaña: es independiente
+  rig->queue.push(manual(kRelayPumpA, true));
+  rig->tick();
+  TEST_ASSERT_TRUE(rig->pumpA.running());
+  TEST_ASSERT_FALSE(rig->pumpB.running());
+  TEST_ASSERT_FALSE(rig->ctl.loggingActive(rig->now));  // no es una corrida
+  TEST_ASSERT_EQUAL_UINT32(0, rig->ctl.runId());
+}
+
+void test_manual_several_at_once_and_back_to_idle_when_all_off() {
+  rig->queue.push(manual(kRelayAll, true));
+  rig->tick();
+  TEST_ASSERT_TRUE(rig->pumpA.running());
+  TEST_ASSERT_TRUE(rig->pumpB.running());
+  TEST_ASSERT_TRUE(rig->stirrer.isOn());
+  TEST_ASSERT_TRUE(rig->valve.isOpen());
+  rig->queue.push(manual(kRelayPumpA | kRelayPumpB, false));
+  rig->tick();
+  TEST_ASSERT_EQUAL(State::Manual, rig->ctl.state());
+  TEST_ASSERT_FALSE(rig->pumpA.running());
+  TEST_ASSERT_TRUE(rig->stirrer.isOn());
+  rig->queue.push(manual(kRelayStirrer | kRelayValve, false));
+  rig->tick();
+  TEST_ASSERT_EQUAL(State::Idle, rig->ctl.state());
+  TEST_ASSERT_FALSE(rig->valve.isOpen());
+}
+
+void test_manual_pause_turns_everything_off() {
+  rig->queue.push(manual(kRelayAll, true));
+  rig->tick();
+  rig->send(CommandType::PauseStop);
+  TEST_ASSERT_EQUAL(State::Idle, rig->ctl.state());
+  TEST_ASSERT_FALSE(rig->pumpA.running());
+  TEST_ASSERT_FALSE(rig->stirrer.isOn());
+  TEST_ASSERT_FALSE(rig->valve.isOpen());
+}
+
+void test_manual_times_out() {
+  rig->queue.push(manual(kRelayPumpB, true));
+  rig->tick();
+  for (int i = 0; i < 9; ++i) rig->tick(60000);  // 9 min: sigue
+  TEST_ASSERT_EQUAL(State::Manual, rig->ctl.state());
+  rig->queue.push(manual(kRelayStirrer, true));    // tocar un relé reinicia la cuenta
+  rig->tick();
+  for (int i = 0; i < 9; ++i) rig->tick(60000);
+  TEST_ASSERT_EQUAL(State::Manual, rig->ctl.state());
+  rig->tick(60000);
+  TEST_ASSERT_EQUAL(State::Idle, rig->ctl.state());
+  TEST_ASSERT_FALSE(rig->pumpB.running());
+  TEST_ASSERT_FALSE(rig->stirrer.isOn());
+}
+
+void test_manual_rules() {
+  rig->ph.cal = false;  // sin pH igual se pueden probar los componentes
+  rig->queue.push(manual(kRelayPumpA, true));
+  rig->tick();
+  TEST_ASSERT_EQUAL(State::Manual, rig->ctl.state());
+  rig->send(CommandType::Start);  // no se puede iniciar una corrida desde la prueba
+  TEST_ASSERT_EQUAL(Reject::WrongState, rig->ctl.lastReject());
+  rig->queue.push(manual(0x10, true));  // relé inexistente
+  rig->tick();
+  TEST_ASSERT_EQUAL(Reject::InvalidArgs, rig->ctl.lastReject());
+  rig->send(CommandType::PauseStop);
+  rig->ph.cal = true;
+  rig->send(CommandType::Start);
+  rig->queue.push(manual(kRelayPumpA, true));  // durante una corrida, no
+  rig->tick();
+  TEST_ASSERT_EQUAL(Reject::WrongState, rig->ctl.lastReject());
+  TEST_ASSERT_EQUAL(State::Running, rig->ctl.state());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_boots_idle_with_everything_off);
@@ -498,5 +583,10 @@ int main() {
   RUN_TEST(test_test_mode_still_stops_on_full_bottle);
   RUN_TEST(test_test_mode_only_changes_in_idle);
   RUN_TEST(test_reset_allowed_in_test_mode_without_ph);
+  RUN_TEST(test_manual_turns_relays_on_individually);
+  RUN_TEST(test_manual_several_at_once_and_back_to_idle_when_all_off);
+  RUN_TEST(test_manual_pause_turns_everything_off);
+  RUN_TEST(test_manual_times_out);
+  RUN_TEST(test_manual_rules);
   return UNITY_END();
 }

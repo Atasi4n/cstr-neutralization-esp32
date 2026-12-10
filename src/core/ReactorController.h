@@ -10,7 +10,8 @@
 #include "core/Recipe.h"
 #include "core/SafetyMonitor.h"
 
-enum class State : uint8_t { Idle, Running, Paused, Stopped, Fault, Calibrating };
+// Manual = prueba de componentes: relés encendidos a mano desde el panel (sin corrida).
+enum class State : uint8_t { Idle, Running, Paused, Stopped, Fault, Calibrating, Manual };
 const char* stateName(State s);
 
 // Por qué se rechazó el último comando (para mostrar en el panel).
@@ -56,6 +57,9 @@ public:
   float calibrationSeconds() const { return cal_.seconds; }
   uint32_t calibrationRemainingMs(uint32_t nowMs) const;
 
+  // Prueba de componentes (estado Manual): ms hasta el apagado automático.
+  uint32_t manualRemainingMs(uint32_t nowMs) const;
+
 private:
   void handle(const Command& cmd, uint32_t nowMs);
   void transitionTo(State next, uint32_t nowMs);
@@ -64,6 +68,8 @@ private:
   PumpActuator* pumpById(uint8_t id) const;
   void revalidateRecipe();
 
+  void applyManual(uint8_t mask, bool on);
+  bool anyActuatorOn() const;
   void pumpsOn();   // bombas + válvula de salida abierta
   void pumpsOff();  // bombas + válvula de salida cerrada
   void allOff();
@@ -88,4 +94,5 @@ private:
   CalArgs cal_{};
   uint32_t calStartMs_ = 0;
   bool testMode_ = false;  // no persiste: se apaga al reiniciar
+  uint32_t manualLastMs_ = 0;  // último ManualSet (para el apagado automático)
 };
