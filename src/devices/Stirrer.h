@@ -1,22 +1,18 @@
 #pragma once
-// Agitador (magnético o hélice) con potencia relativa por PWM.
+// Agitador controlado por un relé.
 #include "core/Interfaces.h"
-#include "hal/PwmOutput.h"
+#include "hal/DigitalOut.h"
 
-class Stirrer : public PowerActuator {
+class Stirrer : public SwitchActuator {
 public:
-  explicit Stirrer(PwmOutput& pwm) : pwm_(pwm) {}
+  explicit Stirrer(DigitalOut& relay) : relay_(relay) {}
 
-  bool begin() {
-    const bool ok = pwm_.begin();
-    stop();
-    return ok;
-  }
+  void begin() { relay_.begin(); }  // Apagado.
 
-  void setPower(float fraction) override { pwm_.write(fraction); }
-  void stop() override { pwm_.write(0.0f); }
-  float power() const override { return pwm_.fraction(); }
+  void on() override { relay_.write(true); }
+  void off() override { relay_.write(false); }
+  bool isOn() const override { return relay_.active(); }
 
 private:
-  PwmOutput& pwm_;
+  DigitalOut& relay_;
 };

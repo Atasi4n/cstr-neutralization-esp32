@@ -1,7 +1,6 @@
 #pragma once
-// Cola de comandos sobre un xQueue ESTÁTICO de FreeRTOS (sin heap).
-// Obligatoria: los callbacks de AsyncWebServer corren en la tarea de AsyncTCP;
-// nunca llaman al controlador directamente, solo hacen push().
+// Cola de comandos entre el servidor web y el ciclo principal, que corren en
+// tareas distintas.
 #include <Arduino.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>

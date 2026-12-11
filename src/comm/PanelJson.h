@@ -1,5 +1,5 @@
 #pragma once
-// Mensajes JSON del panel (WebSocket y REST). Sin Arduino: se prueba en env:native.
+// Construye los mensajes JSON que recibe el panel web.
 #include <cstddef>
 #include <cstdint>
 
@@ -14,59 +14,50 @@
 
 struct StatusView {
   uint32_t runId;
-  uint32_t runNumber;   // número del CSV de la corrida (persistente)
+  uint32_t runNumber;   // Número del CSV de la corrida.
   State state;
   uint32_t pumpedMs;
   uint32_t remainingMs;
   bool logging;
-  FaultFlags active;
+  FaultFlags active;   // Fallas que bloquean.
   FaultFlags latched;
+  bool testMode;       // Corre sin vigilar el pH.
   Reject reject;
   RecipeError recipeError;
   bool simulation;
-  bool co2Available;
-  bool temperature;   // hay medición de temperatura (features::kTemperature)
+  bool temperature;   // Hay medición de temperatura.
+  bool valveOpen;     // Válvula de salida de líquido.
+  bool stirrerOn;
+  bool pumpAOn;
+  bool pumpBOn;
+  uint32_t manualRemainingMs;  // Tiempo restante de la prueba de componentes.
   bool pumpsCalibrated;
   bool phCalibrated;
-  float phVolts;      // voltaje crudo de la sonda (para calibrar)
-  float railVolts;
-  FlowLimits limits;
-  // Calibración de bomba en curso (state == Calibrating)
+  float phVolts;      // Voltaje del módulo de pH.
+  // Calibración de bomba en curso.
   uint8_t calPump;
-  float calDuty;
+  float calSeconds;
   uint32_t calRemainingMs;
-  // Solo simulación
+  // Solo simulación.
   uint8_t simFaults;
-  float simBuffer;    // NAN = sonda en el reactor
+  float simBuffer;    // NAN: sonda en el reactor.
   Sample sample;
 };
 
-struct ProbeView {
-  uint8_t address[8];
-  float tempC;
-  int8_t role;  // -1 sin rol; 0 reactor, 1 alim. A, 2 alim. B
-};
+constexpr uint8_t kPanelPumps = 2;  // Bombas A y B.
 
 struct CalView {
   const CalibrationBook* book;
-  PumpCalibration pumps[CalibrationBook::kPumps];
-  bool pumpSaved[CalibrationBook::kPumps];
-  bool airPresent;
+  PumpCalibration pumps[kPanelPumps];
+  bool pumpSaved[kPanelPumps];
   PhCalibration ph;
   bool phSaved;
-  const ProbeView* probes;
-  size_t probeCount;
 };
 
 namespace panel_json {
 
-const char* pumpName(uint8_t id);           // "A", "B", "air"
-int pumpIdFromName(const char* name);       // -1 si no existe
-const char* tempRoleName(int8_t role);      // "reactor", "feedA", "feedB" o nullptr
-int tempRoleFromName(const char* name);     // -1 si no existe
-// "28ff4a..." (16 hex) -> 8 bytes. false si el formato no es válido.
-bool parseAddress(const char* hex, uint8_t out[8]);
-void formatAddress(const uint8_t addr[8], char out[17]);
+const char* pumpName(uint8_t id);           // "A" o "B".
+int pumpIdFromName(const char* name);       // -1 si no existe.
 
 // {"type":"status",...}
 size_t status(char* buf, size_t cap, const StatusView& v);
@@ -74,12 +65,13 @@ size_t status(char* buf, size_t cap, const StatusView& v);
 // {"type":"cal",...}
 size_t calibration(char* buf, size_t cap, const CalView& v);
 
-// {"recipe":{...},"plan":{...},"error":"ok","valid":true}
-size_t recipeAndPlan(char* buf, size_t cap, const Recipe& r, float reactorVolumeL,
-                     const FlowLimits& limits = FlowLimits{});
+// {"recipe":{...},"plan":{...},"error":"ok","valid":true,"applicable":true}
+//   valid: se puede iniciar con ella. applicable: se puede guardar.
+size_t recipeAndPlan(char* buf, size_t cap, const Recipe& r, const PumpFlows& flows,
+                     float reactorVolumeL);
 
-// {"type":"history","runId":N,"final":bool,"samples":[[t_s,pumped_s,ph,tR,co2Rate,co2Cum],...]}
-// Las muestras se leen con `at(ctx, i)` para i en [first, first + n) (buffer circular).
+// {"type":"history","runId":N,"final":bool,"samples":[[t_s,pumped_s,ph,tR],...]}
+// Las muestras desde first se leen con la función at, de un buffer circular.
 using SampleAt = const Sample& (*)(const void* ctx, size_t i);
 size_t historyChunk(char* buf, size_t cap, uint32_t runId, SampleAt at, const void* ctx,
                     size_t first, size_t n, bool final);

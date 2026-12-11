@@ -1,7 +1,5 @@
 #pragma once
-// Escritor de JSON sobre un buffer fijo (sin heap, sin String). Pensado para el
-// broadcast de 1 Hz del panel. NAN/inf se escriben como null.
-// Si el buffer no alcanza, ok() == false y el contenido no debe enviarse.
+// Escritor de JSON sobre un buffer fijo. NAN e infinito se escriben como null.
 #include <cmath>
 #include <cstddef>
 #include <cstdint>

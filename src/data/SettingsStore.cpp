@@ -1,46 +1,37 @@
+// Implementación de la persistencia con Preferences.
+
 #include "data/SettingsStore.h"
 
 #include <Preferences.h>
 
 namespace {
-const char* pumpPrefix(PumpId id) {
-  switch (id) {
-    case PumpId::A: return "a";
-    case PumpId::B: return "b";
-    case PumpId::Air: return "air";
-  }
-  return "x";
-}
-
-// Claves NVS: máx. 15 caracteres.
-void key(char* out, size_t n, const char* prefix, const char* field) {
-  snprintf(out, n, "%s_%s", prefix, field);
-}
+// Caudal calibrado de cada bomba en L/min.
+const char* pumpKey(PumpId id) { return id == PumpId::A ? "a_lpm" : "b_lpm"; }
 }  // namespace
 
 bool SettingsStore::loadPump(PumpId id, PumpCalibration& out) {
   Preferences p;
   if (!p.begin("pump", /*readOnly=*/true)) return false;
-  char ka[16], kb[16], km[16];
-  key(ka, sizeof ka, pumpPrefix(id), "a");
-  key(kb, sizeof kb, pumpPrefix(id), "b");
-  key(km, sizeof km, pumpPrefix(id), "min");
-  const bool found = p.isKey(ka);
-  if (found) out = PumpCalibration(p.getFloat(ka), p.getFloat(kb), p.getFloat(km));
+  const bool found = p.isKey(pumpKey(id));
+  PumpCalibration cal;
+  if (found) cal = PumpCalibration(p.getFloat(pumpKey(id), 0.0f));
   p.end();
-  return found && out.valid();
+  if (!found || !cal.valid()) return false;
+  out = cal;
+  return true;
 }
 
 void SettingsStore::savePump(PumpId id, const PumpCalibration& cal) {
   Preferences p;
   if (!p.begin("pump", false)) return;
-  char ka[16], kb[16], km[16];
-  key(ka, sizeof ka, pumpPrefix(id), "a");
-  key(kb, sizeof kb, pumpPrefix(id), "b");
-  key(km, sizeof km, pumpPrefix(id), "min");
-  p.putFloat(ka, cal.a());
-  p.putFloat(kb, cal.b());
-  p.putFloat(km, cal.minDuty());
+  p.putFloat(pumpKey(id), cal.flowLpm());
+  p.end();
+}
+
+void SettingsStore::clearPump(PumpId id) {
+  Preferences p;
+  if (!p.begin("pump", false)) return;
+  p.remove(pumpKey(id));
   p.end();
 }
 
@@ -65,14 +56,12 @@ void SettingsStore::savePh(const PhCalibration& cal) {
 bool SettingsStore::loadRecipe(Recipe& out) {
   Preferences p;
   if (!p.begin("recipe", true)) return false;
-  const bool found = p.isKey("flow");
+  const bool found = p.isKey("dur");
   if (found) {
-    out.pumpFlowLpm = p.getFloat("flow", out.pumpFlowLpm);
     out.durationS = p.getULong("dur", out.durationS);
     out.citricM = p.getFloat("cit", out.citricM);
     out.bicarbonateM = p.getFloat("bic", out.bicarbonateM);
     out.bottleCapacityL = p.getFloat("bottle", out.bottleCapacityL);
-    out.sweepAirLpm = p.getFloat("air", out.sweepAirLpm);
   }
   p.end();
   return found;
@@ -81,31 +70,10 @@ bool SettingsStore::loadRecipe(Recipe& out) {
 void SettingsStore::saveRecipe(const Recipe& r) {
   Preferences p;
   if (!p.begin("recipe", false)) return;
-  p.putFloat("flow", r.pumpFlowLpm);
   p.putULong("dur", r.durationS);
   p.putFloat("cit", r.citricM);
   p.putFloat("bic", r.bicarbonateM);
   p.putFloat("bottle", r.bottleCapacityL);
-  p.putFloat("air", r.sweepAirLpm);
-  p.end();
-}
-
-bool SettingsStore::loadTempRole(uint8_t role, uint8_t address[8]) {
-  Preferences p;
-  if (!p.begin("temp", true)) return false;
-  char k[8];
-  snprintf(k, sizeof k, "r%u", role);
-  const bool ok = p.getBytesLength(k) == 8 && p.getBytes(k, address, 8) == 8;
-  p.end();
-  return ok;
-}
-
-void SettingsStore::saveTempRole(uint8_t role, const uint8_t address[8]) {
-  Preferences p;
-  if (!p.begin("temp", false)) return;
-  char k[8];
-  snprintf(k, sizeof k, "r%u", role);
-  p.putBytes(k, address, 8);
   p.end();
 }
 

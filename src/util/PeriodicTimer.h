@@ -1,13 +1,12 @@
 #pragma once
-// Temporizador periódico no bloqueante basado en un reloj de ms (millis()).
-// Tolera el desborde de uint32_t (~49 días) usando resta sin signo.
+// Temporizador periódico no bloqueante basado en milisegundos.
 #include <cstdint>
 
 class PeriodicTimer {
 public:
   explicit PeriodicTimer(uint32_t periodMs) : period_(periodMs) {}
 
-  // Devuelve true una vez por período. La primera llamada dispara de inmediato.
+  // Devuelve true una vez por período.
   bool due(uint32_t nowMs) {
     if (!started_) {
       started_ = true;
@@ -16,8 +15,7 @@ public:
     }
     if (static_cast<int32_t>(nowMs - next_) < 0) return false;
     next_ += period_;
-    // Si nos atrasamos más de un período (loop bloqueado), resincronizar en vez de
-    // disparar en ráfaga.
+    // Si hubo atraso, resincroniza sin disparar en ráfaga.
     if (static_cast<int32_t>(nowMs - next_) >= 0) next_ = nowMs + period_;
     return true;
   }

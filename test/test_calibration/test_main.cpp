@@ -1,4 +1,4 @@
-// Pruebas de PumpCalibration, PhCalibration y utilidades (MedianFilter, PeriodicTimer).
+// Pruebas de las calibraciones y las utilidades.
 #include <unity.h>
 
 #include <cmath>
@@ -13,39 +13,25 @@ void setUp() {}
 void tearDown() {}
 
 // ── Bombas ───────────────────────────────────────────────────
-void test_pump_fit_and_duty() {
-  // flow = 0.5·duty − 0.05
-  const CalibrationPoint pts[] = {{0.3f, 0.10f}, {0.6f, 0.25f}, {0.9f, 0.40f}};
-  PumpCalibration cal;
-  TEST_ASSERT_TRUE(cal.fit(pts, 3));
-  TEST_ASSERT_FLOAT_WITHIN(1e-4f, 0.5f, cal.a());
-  TEST_ASSERT_FLOAT_WITHIN(1e-4f, -0.05f, cal.b());
-  TEST_ASSERT_FLOAT_WITHIN(1e-4f, 0.6f, cal.dutyFor(0.25f));
-  TEST_ASSERT_FLOAT_WITHIN(1e-4f, 0.45f, cal.maxFlowLpm());
-  TEST_ASSERT_EQUAL_FLOAT(0.0f, cal.dutyFor(0.0f));
-  TEST_ASSERT_EQUAL_FLOAT(1.0f, cal.dutyFor(5.0f));  // satura
-}
-
-void test_pump_min_duty() {
-  PumpCalibration cal(0.5f, -0.05f, 0.25f);
-  TEST_ASSERT_EQUAL_FLOAT(0.25f, cal.dutyFor(0.01f));  // por debajo del arranque
-  TEST_ASSERT_EQUAL_FLOAT(0.0f, cal.flowFor(0.2f));
-}
-
-void test_pump_fit_rejects_bad_points() {
-  PumpCalibration cal(0.5f, 0.0f, 0.0f);
-  const CalibrationPoint same[] = {{0.5f, 0.2f}, {0.5f, 0.3f}};
-  TEST_ASSERT_FALSE(cal.fit(same, 2));
-  const CalibrationPoint negative[] = {{0.3f, 0.3f}, {0.8f, 0.1f}};
-  TEST_ASSERT_FALSE(cal.fit(negative, 2));
-  TEST_ASSERT_FALSE(cal.fit(same, 1));
-  TEST_ASSERT_EQUAL_FLOAT(0.5f, cal.a());  // no cambió
-}
-
 void test_pump_collected_volume() {
   TEST_ASSERT_FLOAT_WITHIN(1e-5f, 0.25f, PumpCalibration::lpmFromCollected(250.0f, 60.0f));
   TEST_ASSERT_FLOAT_WITHIN(1e-5f, 0.5f, PumpCalibration::lpmFromCollected(250.0f, 30.0f));
   TEST_ASSERT_EQUAL_FLOAT(0.0f, PumpCalibration::lpmFromCollected(250.0f, 0.0f));
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, PumpCalibration::lpmFromCollected(0.0f, 60.0f));
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, PumpCalibration::lpmFromCollected(NAN, 60.0f));
+}
+
+void test_pump_calibration_from_collected() {
+  PumpCalibration cal;
+  TEST_ASSERT_FALSE(cal.valid());
+  TEST_ASSERT_TRUE(PumpCalibration::fromCollected(300.0f, 60.0f, cal));
+  TEST_ASSERT_TRUE(cal.valid());
+  TEST_ASSERT_FLOAT_WITHIN(1e-5f, 0.3f, cal.flowLpm());
+  // Datos inválidos: no cambia la calibración.
+  TEST_ASSERT_FALSE(PumpCalibration::fromCollected(-5.0f, 60.0f, cal));
+  TEST_ASSERT_FALSE(PumpCalibration::fromCollected(300.0f, 0.0f, cal));
+  TEST_ASSERT_FLOAT_WITHIN(1e-5f, 0.3f, cal.flowLpm());
+  TEST_ASSERT_FALSE(PumpCalibration(-1.0f).valid());
 }
 
 // ── pH ───────────────────────────────────────────────────────
@@ -128,41 +114,6 @@ void test_periodic_timer_wraparound() {
 }
 
 // ── CalibrationBook ──────────────────────────────────────────
-void test_book_pump_points_and_fit() {
-  CalibrationBook book;
-  // 60 s a 30/60/90 % -> 100/250/400 mL  =>  flow = 0.5·duty − 0.05
-  TEST_ASSERT_TRUE(book.addPumpPoint(0, 0.3f, 60, 100));
-  TEST_ASSERT_TRUE(book.addPumpPoint(0, 0.6f, 60, 250));
-  TEST_ASSERT_TRUE(book.addPumpPoint(0, 0.9f, 60, 400));
-  TEST_ASSERT_EQUAL(3, book.pumpPointCount(0));
-  TEST_ASSERT_EQUAL(0, book.pumpPointCount(1));
-  PumpCalibration cal(1.0f, 0.0f, 0.0f);
-  TEST_ASSERT_TRUE(book.fitPump(0, 0.2f, cal));
-  TEST_ASSERT_FLOAT_WITHIN(1e-4f, 0.5f, cal.a());
-  TEST_ASSERT_FLOAT_WITHIN(1e-4f, -0.05f, cal.b());
-  TEST_ASSERT_FLOAT_WITHIN(1e-4f, 0.2f, cal.minDuty());
-}
-
-void test_book_pump_rejects_and_keeps_calibration() {
-  CalibrationBook book;
-  TEST_ASSERT_FALSE(book.addPumpPoint(3, 0.5f, 60, 100));   // bomba inexistente
-  TEST_ASSERT_FALSE(book.addPumpPoint(0, 0.5f, 0, 100));    // sin tiempo
-  TEST_ASSERT_FALSE(book.addPumpPoint(0, 0.5f, 60, -1));    // mL negativos
-  TEST_ASSERT_TRUE(book.addPumpPoint(0, 0.5f, 60, 100));
-  PumpCalibration cal(0.7f, 0.0f, 0.1f);
-  TEST_ASSERT_FALSE(book.fitPump(0, 0.1f, cal));  // un solo punto
-  TEST_ASSERT_EQUAL_FLOAT(0.7f, cal.a());
-  book.clearPump(0);
-  TEST_ASSERT_EQUAL(0, book.pumpPointCount(0));
-}
-
-void test_book_pump_keeps_last_points_when_full() {
-  CalibrationBook book;
-  for (int i = 0; i < 10; ++i) book.addPumpPoint(1, 0.1f + 0.08f * i, 60, 50.0f * (i + 1));
-  TEST_ASSERT_EQUAL(CalibrationBook::kMaxPumpPoints, book.pumpPointCount(1));
-  TEST_ASSERT_FLOAT_WITHIN(1e-5f, 0.1f + 0.08f * 2, book.pumpPoint(1, 0).duty);  // descartó 2
-}
-
 void test_book_ph_capture_replace_and_fit() {
   CalibrationBook book;
   TEST_ASSERT_TRUE(book.addPhPoint(7.0f, 2.40f, 24.0f));
@@ -181,14 +132,9 @@ void test_book_ph_capture_replace_and_fit() {
 
 int main() {
   UNITY_BEGIN();
-  RUN_TEST(test_book_pump_points_and_fit);
-  RUN_TEST(test_book_pump_rejects_and_keeps_calibration);
-  RUN_TEST(test_book_pump_keeps_last_points_when_full);
   RUN_TEST(test_book_ph_capture_replace_and_fit);
-  RUN_TEST(test_pump_fit_and_duty);
-  RUN_TEST(test_pump_min_duty);
-  RUN_TEST(test_pump_fit_rejects_bad_points);
   RUN_TEST(test_pump_collected_volume);
+  RUN_TEST(test_pump_calibration_from_collected);
   RUN_TEST(test_ph_two_point);
   RUN_TEST(test_ph_three_point_least_squares);
   RUN_TEST(test_ph_temperature_compensation);

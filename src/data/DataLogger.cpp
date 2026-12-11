@@ -1,3 +1,5 @@
+// Implementación del registro en RAM y en LittleFS.
+
 #include "data/DataLogger.h"
 
 #include <LittleFS.h>
@@ -9,10 +11,10 @@
 
 namespace {
 constexpr uint32_t kFlushMs = 10000;
-constexpr size_t kMinFreeBytes = 32 * 1024;     // margen para no llenar LittleFS
-constexpr size_t kStartFreeBytes = 96 * 1024;   // libre deseado al empezar una corrida
+constexpr size_t kMinFreeBytes = 32 * 1024;     // Espacio mínimo libre.
+constexpr size_t kStartFreeBytes = 96 * 1024;   // Espacio deseado al empezar una corrida.
 
-// Escribe un float o vacío si es NAN.
+// Escribe un número, o vacío si es NAN.
 int putFloat(char* out, size_t n, float v, int decimals) {
   if (!std::isfinite(v)) return snprintf(out, n, ",");
   return snprintf(out, n, ",%.*f", decimals, static_cast<double>(v));
@@ -20,7 +22,7 @@ int putFloat(char* out, size_t n, float v, int decimals) {
 
 size_t freeBytes() { return LittleFS.totalBytes() - LittleFS.usedBytes(); }
 
-// "run_0007.csv" -> 7 ; otro nombre -> 0
+// "run_0007.csv" -> 7, otro nombre -> 0
 uint32_t runNumberOf(const char* name) {
   const char* base = std::strrchr(name, '/');
   base = base ? base + 1 : name;
@@ -54,7 +56,7 @@ bool DataLogger::deleteOldestRun() {
   if (oldest == 0) return false;
   char p[32];
   snprintf(p, sizeof p, "%s/run_%04lu.csv", kRunsDir, static_cast<unsigned long>(oldest));
-  if (std::strcmp(p, path_) == 0) return false;  // nunca borrar la corrida en curso
+  if (std::strcmp(p, path_) == 0) return false;  // Nunca borra la corrida en curso.
   return fs_.remove(p);
 }
 
@@ -65,7 +67,7 @@ void DataLogger::startRun(uint32_t runNumber) {
   fsFull_ = false;
   path_[0] = '\0';
 
-  // Dejar lugar: como máximo kMaxRuns − 1 corridas viejas y un mínimo de espacio libre.
+  // Libera espacio borrando corridas viejas.
   for (int guard = 0; guard < 64; ++guard) {
     size_t remaining = countRuns();
     if (remaining < kMaxRuns && freeBytes() >= kStartFreeBytes) break;
@@ -77,8 +79,7 @@ void DataLogger::startRun(uint32_t runNumber) {
   if (file_) {
     file_.printf("# corrida %lu\n", static_cast<unsigned long>(runNumber));
     file_.print(
-        "t_s,pumped_s,ph,t_reactor_c,t_feed_a_c,t_feed_b_c,co2_pct,co2_ml_min,co2_cum_ml,"
-        "flow_a_lpm,flow_b_lpm,state,faults\n");
+        "t_s,pumped_s,ph,t_reactor_c,t_feed_a_c,t_feed_b_c,flow_a_lpm,flow_b_lpm,state,faults\n");
   }
 }
 
@@ -99,8 +100,8 @@ void DataLogger::append(const Sample& s, uint32_t nowMs) {
   if (nowMs - lastFlushMs_ >= kFlushMs) {
     file_.flush();
     lastFlushMs_ = nowMs;
-    // usedBytes() recorre el FS: solo se consulta al hacer flush.
-    if (freeBytes() < kMinFreeBytes) fsFull_ = true;  // el buffer en RAM sigue funcionando
+    // El espacio libre solo se revisa al guardar.
+    if (freeBytes() < kMinFreeBytes) fsFull_ = true;
   }
 }
 
@@ -112,9 +113,6 @@ void DataLogger::writeCsvLine(const Sample& s) {
   n += putFloat(line + n, sizeof(line) - n, s.tReactorC, 2);
   n += putFloat(line + n, sizeof(line) - n, s.tFeedAC, 2);
   n += putFloat(line + n, sizeof(line) - n, s.tFeedBC, 2);
-  n += putFloat(line + n, sizeof(line) - n, s.co2Pct, 2);
-  n += putFloat(line + n, sizeof(line) - n, s.co2RateMlMin, 1);
-  n += putFloat(line + n, sizeof(line) - n, s.co2CumulativeMl, 1);
   n += putFloat(line + n, sizeof(line) - n, s.flowALpm, 3);
   n += putFloat(line + n, sizeof(line) - n, s.flowBLpm, 3);
   n += snprintf(line + n, sizeof(line) - n, ",%u,%u\n", s.state, s.faults);

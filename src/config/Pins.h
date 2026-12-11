@@ -1,20 +1,25 @@
 #pragma once
-// Mapa de pines TENTATIVO (ver CLAUDE.md §9). Ajustar al elegir hardware.
-// Salidas fuera de pines strapping (0, 2, 5, 12, 15) para que nada arranque al encender.
+// Mapa de pines del ESP32. Con CSTR_PINOUT_DIAGRAM los relés usan los pines
+// alternativos.
 #include <cstdint>
 
 namespace pins {
-constexpr uint8_t kPumpA = 25;        // PWM
-constexpr uint8_t kPumpB = 26;        // PWM
-constexpr uint8_t kStirrer = 27;      // PWM
-constexpr uint8_t kAirPump = 32;      // PWM (solo arquitectura de barrido)
-constexpr uint8_t kButtonStart = 18;  // pull-up interno, activo en bajo
-constexpr uint8_t kButtonPause = 19;  // pull-up interno, activo en bajo
-constexpr uint8_t kLevelHigh = 23;    // flotador NC: abierto = nivel alto o cable roto
-constexpr uint8_t kOneWire = 4;       // DS18B20
-constexpr uint8_t kI2cSda = 21;       // ADS1115
-constexpr uint8_t kI2cScl = 22;
-constexpr uint8_t kCo2Rx = 16;        // UART2
-constexpr uint8_t kCo2Tx = 17;
-constexpr uint8_t kRail12vSense = 36; // divisor resistivo, ADC1 (solo entrada)
+#if defined(CSTR_PINOUT_DIAGRAM)
+constexpr uint8_t kRelayPumpA = 25;    // IN1: bomba A.
+constexpr uint8_t kRelayPumpB = 26;    // IN2: bomba B.
+constexpr uint8_t kRelayStirrer = 27;  // IN3: agitador.
+constexpr uint8_t kRelayValve = 14;    // IN4: válvula.
+constexpr const char* kRelayPinoutName = "diagrama 25/26/27/14";
+#else
+constexpr uint8_t kRelayPumpA = 23;    // Relé 1: bomba A, ácido cítrico.
+constexpr uint8_t kRelayPumpB = 22;    // Relé 2: bomba B, bicarbonato.
+constexpr uint8_t kRelayStirrer = 21;  // Relé 3: agitador.
+constexpr uint8_t kRelayValve = 19;    // Relé 4: válvula de salida.
+constexpr const char* kRelayPinoutName = "montaje original 23/22/21/19";
+#endif
+constexpr uint8_t kPhAnalog = 34;      // Salida del módulo de pH.
+constexpr uint8_t kDht11 = 18;         // Datos del DHT11.
+
+// Los módulos de relé se activan en bajo.
+constexpr bool kRelayActiveLow = true;
 }  // namespace pins

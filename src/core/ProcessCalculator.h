@@ -1,58 +1,52 @@
 #pragma once
-// Cálculos del proceso CSTR: residencia, consumos, efluente y CO2 teórico.
-// Funciones puras, sin estado.
+// Cálculos del reactor continuo: tiempo de residencia, consumo de reactivos,
+// efluente, relación estequiométrica y validación de la receta.
 #include "core/Recipe.h"
 
 enum class RecipeError : uint8_t {
   None,
-  InvalidFlow,
+  PumpNotCalibrated,  // Alguna bomba no tiene caudal medido.
   InvalidDuration,
   InvalidConcentration,
   InvalidCapacity,
-  InvalidAirFlow,
-  ExceedsBottle,  // el efluente previsto supera el límite de seguridad del botellón
-  FlowAboveMax,   // la bomba (según su calibración) no alcanza ese caudal
-  AirAboveMax,    // la bomba de aire no alcanza ese caudal (o no hay bomba de aire)
+  ExceedsBottle,  // El efluente previsto no cabe en el botellón.
 };
 
 const char* recipeErrorName(RecipeError e);
 
-// Caudales máximos alcanzables según la calibración de las bombas.
-struct FlowLimits {
-  float maxPumpLpm = 1e9f;  // mínimo entre bomba A y B
-  float maxAirLpm = 1e9f;   // 0 si no hay bomba de aire
+// Caudales calibrados de las bombas, 0 si no están calibradas.
+struct PumpFlows {
+  float aLpm = 0.0f;
+  float bLpm = 0.0f;
 };
 
 struct ProcessPlan {
+  float flowALpm;
+  float flowBLpm;
   float totalFlowLpm;            // Q_A + Q_B
   float residenceTimeMin;        // τ = V / Q_total
-  float steadyStateMin;          // 3τ (~95 %)
+  float steadyStateMin;          // 3τ, cerca del 95 %.
   float durationMin;
   float residenceTimesInRun;     // duración / τ
-  float feedAL;                  // consumo de alimentación A (cítrico)
-  float feedBL;                  // consumo de alimentación B (bicarbonato)
-  float effluentL;               // = feedA + feedB (rebose)
-  float citricGrams;             // ácido cítrico anhidro a disolver para feedAL
-  float bicarbonateGrams;        // NaHCO3 a disolver para feedBL
-  float co2PerLiterEffluentMol;  // min(3·Ccit, Cbic) / 2
-  float co2RateMolMin;           // en estado estable
-  float co2RateMlMin;            // en estado estable, a T y P de referencia
-  float co2TotalMol;             // producido en toda la corrida
-  float co2TotalMl;
-  float co2ReleasableMl;         // descontando el CO2 que sale disuelto (estimación)
+  float feedAL;                  // Consumo de ácido cítrico.
+  float feedBL;                  // Consumo de bicarbonato.
+  float effluentL;               // Efluente total.
+  float citricGrams;             // Ácido cítrico anhidro a disolver.
+  float bicarbonateGrams;        // NaHCO3 a disolver.
+  // Relación estequiométrica: 1 es la equivalencia, menor que 1 sobra ácido,
+  // mayor que 1 sobra bicarbonato.
+  float stoichRatio;
+  float flowImbalance;           // Diferencia relativa entre caudales.
 };
 
 class ProcessCalculator {
 public:
-  static float molarVolumeL(float tempC = 28.0f, float pressureAtm = 1.0f);
-  static float residenceTimeMin(float reactorVolumeL, float pumpFlowLpm);
-  static float approachFraction(float elapsedMin, float tauMin);  // 1 − e^(−t/τ)
+  static float residenceTimeMin(float reactorVolumeL, float totalFlowLpm);
+  static float approachFraction(float elapsedMin, float tauMin);  // 1 − e^-t/τ
 
-  static ProcessPlan plan(const Recipe& r, float reactorVolumeL, float gasTempC = 28.0f,
-                          float pressureAtm = 1.0f);
+  static ProcessPlan plan(const Recipe& r, const PumpFlows& flows, float reactorVolumeL);
 
-  // Valida la receta y que el efluente previsto quepa en el botellón
-  // (con el mismo margen que dispara la falla EffluentFull).
-  static RecipeError validate(const Recipe& r, float reactorVolumeL,
-                              const FlowLimits& limits = FlowLimits{});
+  // Valida los campos de la receta, la calibración de las bombas y la capacidad del
+  // botellón.
+  static RecipeError validate(const Recipe& r, const PumpFlows& flows, float reactorVolumeL);
 };

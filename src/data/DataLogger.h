@@ -1,10 +1,5 @@
 #pragma once
-// Registro de muestras:
-//  - buffer circular en RAM (~10 min a 1 Hz) para el historial del panel
-//  - un CSV por corrida en LittleFS (/runs/run_NNNN.csv), con flush cada ~10 s
-//  - se conservan las últimas kMaxRuns corridas; las más viejas se borran al empezar otra
-//    o si falta espacio.
-// No se guardan horas completas en RAM (no cabe con Wi-Fi activo).
+// Registro de muestras: historial reciente en RAM y un CSV por corrida.
 #include <FS.h>
 
 #include <cstddef>
@@ -19,28 +14,28 @@ public:
 
   explicit DataLogger(fs::FS& fs) : fs_(fs) {}
 
-  void begin();                           // crea /runs si no existe
-  void startRun(uint32_t runNumber);      // vacía el buffer y abre un CSV nuevo
+  void begin();                           // Crea la carpeta de corridas.
+  void startRun(uint32_t runNumber);      // Abre un CSV nuevo.
   void append(const Sample& s, uint32_t nowMs);
-  void endRun();                          // cierra el CSV
+  void endRun();                          // Cierra el CSV.
 
   size_t size() const { return count_; }
-  // i = 0 es la muestra más vieja del buffer.
+  // El índice 0 es la muestra más vieja.
   const Sample& at(size_t i) const { return buf_[(head_ + kCapacity - count_ + i) % kCapacity]; }
   bool csvOpen() const { return static_cast<bool>(file_); }
   bool csvFull() const { return fsFull_; }
-  const char* currentPath() const { return path_; }  // "" si no hubo corrida
+  const char* currentPath() const { return path_; }  // Vacío si no hubo corrida.
 
 private:
   void writeCsvLine(const Sample& s);
   size_t countRuns();
-  // Borra la corrida más vieja (número más bajo). false si no queda ninguna.
+  // Borra la corrida más vieja. Devuelve false si no queda ninguna.
   bool deleteOldestRun();
 
   fs::FS& fs_;
   fs::File file_;
   Sample buf_[kCapacity] = {};
-  size_t head_ = 0;   // próxima posición a escribir
+  size_t head_ = 0;   // Próxima posición a escribir.
   size_t count_ = 0;
   uint32_t lastFlushMs_ = 0;
   bool fsFull_ = false;

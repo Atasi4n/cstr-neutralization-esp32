@@ -1,14 +1,16 @@
 #pragma once
-// Bitmask de fallas de seguridad.
+// Fallas de seguridad representadas como máscara de bits.
 #include <cstdint>
 
 enum class Fault : uint16_t {
-  HighLevel = 1u << 0,     // flotador de nivel alto (o cable roto: cableado NC)
-  PhStale = 1u << 1,       // pH sin lectura válida > N s
-  Co2Stale = 1u << 2,      // CO2 sin lectura válida > N s
-  RailLost = 1u << 3,      // caída del riel de 12 V de actuadores
-  EffluentFull = 1u << 4,  // efluente >= 90 % de la capacidad del botellón
+  PhStale = 1u << 1,         // pH sin lectura válida.
+  EffluentFull = 1u << 4,    // Botellón de efluente lleno.
+  PhNotCalibrated = 1u << 5, // Sonda de pH sin calibración.
 };
+
+// Fallas que el modo prueba ignora.
+constexpr uint16_t kPhFaultBits =
+    static_cast<uint16_t>(Fault::PhStale) | static_cast<uint16_t>(Fault::PhNotCalibrated);
 
 struct FaultFlags {
   uint16_t bits = 0;
@@ -24,11 +26,9 @@ struct FaultFlags {
 
 inline const char* faultName(Fault f) {
   switch (f) {
-    case Fault::HighLevel: return "nivel alto";
     case Fault::PhStale: return "pH sin lectura";
-    case Fault::Co2Stale: return "CO2 sin lectura";
-    case Fault::RailLost: return "sin 12 V";
     case Fault::EffluentFull: return "botellon lleno";
+    case Fault::PhNotCalibrated: return "pH sin calibrar";
   }
   return "?";
 }

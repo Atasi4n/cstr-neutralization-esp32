@@ -1,33 +1,8 @@
+// Implementación de la captura de puntos de calibración.
+
 #include "devices/CalibrationBook.h"
 
 #include <cmath>
-
-bool CalibrationBook::addPumpPoint(uint8_t pump, float duty, float seconds, float milliliters) {
-  if (pump >= kPumps || !(duty > 0.0f) || duty > 1.0f || !(seconds > 0.0f) ||
-      !(milliliters >= 0.0f) || !std::isfinite(milliliters))
-    return false;
-  const CalibrationPoint p{duty, PumpCalibration::lpmFromCollected(milliliters, seconds)};
-  size_t& n = pumpCount_[pump];
-  if (n == kMaxPumpPoints) {  // descarta el más viejo
-    for (size_t i = 1; i < n; ++i) pump_[pump][i - 1] = pump_[pump][i];
-    --n;
-  }
-  pump_[pump][n++] = p;
-  return true;
-}
-
-void CalibrationBook::clearPump(uint8_t pump) {
-  if (pump < kPumps) pumpCount_[pump] = 0;
-}
-
-bool CalibrationBook::fitPump(uint8_t pump, float minDuty, PumpCalibration& out) const {
-  if (pump >= kPumps || !(minDuty >= 0.0f) || minDuty >= 1.0f) return false;
-  PumpCalibration cal = out;
-  if (!cal.fit(pump_[pump], pumpCount_[pump])) return false;
-  cal.setMinDuty(minDuty);
-  out = cal;
-  return true;
-}
 
 bool CalibrationBook::addPhPoint(float ph, float volts, float tempC) {
   if (!std::isfinite(ph) || ph < 0.0f || ph > 14.0f || !std::isfinite(volts)) return false;

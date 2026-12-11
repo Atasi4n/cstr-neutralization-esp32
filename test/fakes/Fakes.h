@@ -1,5 +1,5 @@
 #pragma once
-// Dobles de prueba de las interfaces del dominio (solo para env:native).
+// Dobles de prueba de las interfaces del dominio.
 #include <cstddef>
 
 #include "core/Commands.h"
@@ -29,43 +29,44 @@ private:
   size_t count_ = 0;
 };
 
-class FakeFlow : public FlowActuator {
+// Bomba con caudal `rated` cuando está encendida.
+class FakePump : public PumpActuator {
 public:
-  void setFlowLpm(float lpm) override { flow_ = lpm; }
-  void stop() override { flow_ = 0.0f; }
-  float flowLpm() const override { return flow_; }
+  explicit FakePump(float ratedLpm = 0.25f) : rated(ratedLpm) {}
+  void start() override { on_ = true; }
+  void stop() override { on_ = false; }
+  bool running() const override { return on_; }
+  float flowLpm() const override { return on_ ? rated : 0.0f; }
+  float ratedFlowLpm() const override { return rated; }
   float dispensedLiters() const override { return liters_; }
   void resetTotal() override { liters_ = 0.0f; }
-  void setRawDuty(float duty) override {
-    rawDuty = duty;
-    flow_ = duty * maxLpm;
-  }
-  float maxFlowLpm() const override { return maxLpm; }
-  float rawDuty = 0.0f;
-  float maxLpm = 1.0f;
-  // Simula el paso del tiempo con el caudal actual.
-  void advance(float minutes) { liters_ += flow_ * minutes; }
+  // Simula el paso del tiempo.
+  void advance(float minutes) { liters_ += flowLpm() * minutes; }
+  float rated;
   float liters_ = 0.0f;
 
 private:
-  float flow_ = 0.0f;
+  bool on_ = false;
 };
 
-class FakePower : public PowerActuator {
+class FakeSwitch : public SwitchActuator {
 public:
-  void setPower(float f) override { p_ = f; }
-  void stop() override { p_ = 0.0f; }
-  float power() const override { return p_; }
+  void on() override { on_ = true; }
+  void off() override { on_ = false; }
+  bool isOn() const override { return on_; }
 
 private:
-  float p_ = 0.0f;
+  bool on_ = false;
 };
 
-class FakeBinary : public BinaryInput {
+class FakeValve : public ValveActuator {
 public:
-  explicit FakeBinary(bool v = false) : value(v) {}
-  bool active() const override { return value; }
-  bool value;
+  void open() override { open_ = true; }
+  void close() override { open_ = false; }
+  bool isOpen() const override { return open_; }
+
+private:
+  bool open_ = false;
 };
 
 class FakeSensor : public Sensor {
@@ -76,22 +77,14 @@ public:
   bool ok = true;
 };
 
-class FakeGas : public GasSensor {
+// Sonda de pH: `ok` indica lectura válida y `cal` calibración.
+class FakePh : public PhProbe {
 public:
   bool begin() override { return true; }
   void update(uint32_t) override {}
-  bool healthy() const override { return ok; }
-  float concentrationPct() const override { return pct; }
+  bool healthy() const override { return cal && ok; }
+  float ph() const override { return healthy() ? 6.3f : NAN; }
+  bool calibrated() const override { return cal; }
   bool ok = true;
-  float pct = 0.0f;
-};
-
-class FakeGasFlow : public GasFlowSensor {
-public:
-  bool begin() override { return true; }
-  void update(uint32_t) override {}
-  bool healthy() const override { return ok; }
-  float flowMlMin() const override { return mlMin; }
-  bool ok = true;
-  float mlMin = 0.0f;
+  bool cal = true;
 };

@@ -1,12 +1,6 @@
 #pragma once
-// Panel web en modo Access Point: AsyncWebServer + AsyncWebSocket ("/ws").
-// Sirve index.html, app.js y chart.umd.min.js(.gz) desde LittleFS (sin CDN: no hay internet en AP).
-//
-// Concurrencia: los callbacks corren en la tarea de AsyncTCP. Solo hacen:
-//   - push() de comandos a la CommandQueue,
-//   - leer la copia de la receta/límites/ruta del CSV protegida con un spinlock,
-//   - anotar clientes nuevos (el historial se les envía desde el loop principal),
-//   - (solo simulación) activar fallas simuladas: flags atómicos del modelo.
+// Panel web servido por el ESP32 como punto de acceso Wi-Fi: entrega las páginas,
+// recibe órdenes por REST y publica el estado por WebSocket.
 #include <Arduino.h>
 #include <ESPAsyncWebServer.h>
 
@@ -24,15 +18,15 @@ public:
   // ── Llamar desde el loop principal ──
   void broadcast(const char* json, size_t len);
   bool sendTo(uint32_t clientId, const char* json, size_t len);
-  bool takeNewClient(uint32_t& clientId);  // clientes que esperan el historial
-  void setSnapshot(const Recipe& r, const FlowLimits& limits, const char* csvPath);
-  void maintenance();                      // cada ~1 s: limpia clientes caídos
+  bool takeNewClient(uint32_t& clientId);  // Clientes que esperan el historial.
+  void setSnapshot(const Recipe& r, const PumpFlows& flows, const char* csvPath);
+  void maintenance();                      // Limpia los clientes desconectados.
   size_t clientCount() const { return ws_.count(); }
 
 private:
   struct Snapshot {
     Recipe recipe;
-    FlowLimits limits;
+    PumpFlows flows;
     char csvPath[32];
   };
 

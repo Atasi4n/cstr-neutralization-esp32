@@ -1,25 +1,14 @@
-# ── PlatformIO (líneas que genera la extensión de VS Code) ───
-.pio
-.vscode/.browse.c_cpp.db*
-.vscode/c_cpp_properties.json
-.vscode/launch.json
-.vscode/ipch
+# ── Editores y asistentes ────────────────────────────────────
+.claude/
+.vscode/
+.history/
 
-# ── PlatformIO (resto) ───────────────────────────────────────
+# ── PlatformIO ───────────────────────────────────────────────
+.pio
 .pioenvs/
 .piolibdeps/
 
-# ── VS Code ──────────────────────────────────────────────────
-# PlatformIO regenera estos archivos con rutas locales de cada máquina.
-.vscode/*
-!.vscode/extensions.json
-!.vscode/settings.json
-.history/
-
-# ── Claude Code ──────────────────────────────────────────────
-.claude/settings.local.json
-
-# ── Compilación nativa / pruebas en la PC ────────────────────
+# ── Compilación y pruebas en la PC ───────────────────────────
 *.o
 *.obj
 *.a
@@ -35,12 +24,12 @@ runs/
 *.csv
 !test/**/*.csv
 
-# ── Secretos / credenciales locales ──────────────────────────
+# ── Credenciales locales ─────────────────────────────────────
 .env
 secrets.h
 src/config/Secrets.h
 
-# ── Sistema operativo y editores ─────────────────────────────
+# ── Sistema operativo ────────────────────────────────────────
 .DS_Store
 Thumbs.db
 desktop.ini

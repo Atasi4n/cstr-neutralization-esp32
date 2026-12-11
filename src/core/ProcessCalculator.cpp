@@ -1,3 +1,5 @@
+// Implementación de los cálculos del proceso.
+
 #include "core/ProcessCalculator.h"
 
 #include <cmath>
@@ -9,25 +11,17 @@ using namespace constants;
 const char* recipeErrorName(RecipeError e) {
   switch (e) {
     case RecipeError::None: return "ok";
-    case RecipeError::InvalidFlow: return "caudal invalido";
+    case RecipeError::PumpNotCalibrated: return "bombas sin calibrar";
     case RecipeError::InvalidDuration: return "duracion invalida";
     case RecipeError::InvalidConcentration: return "concentracion invalida";
     case RecipeError::InvalidCapacity: return "capacidad de botellon invalida";
-    case RecipeError::InvalidAirFlow: return "caudal de aire invalido";
     case RecipeError::ExceedsBottle: return "el efluente supera la capacidad del botellon";
-    case RecipeError::FlowAboveMax: return "caudal mayor al maximo de la bomba";
-    case RecipeError::AirAboveMax: return "caudal de aire mayor al maximo de la bomba de aire";
   }
   return "?";
 }
 
-float ProcessCalculator::molarVolumeL(float tempC, float pressureAtm) {
-  return kGasConstantLatm * (tempC + kKelvinOffset) / pressureAtm;
-}
-
-float ProcessCalculator::residenceTimeMin(float reactorVolumeL, float pumpFlowLpm) {
-  const float total = 2.0f * pumpFlowLpm;
-  return total > 0.0f ? reactorVolumeL / total : INFINITY;
+float ProcessCalculator::residenceTimeMin(float reactorVolumeL, float totalFlowLpm) {
+  return totalFlowLpm > 0.0f ? reactorVolumeL / totalFlowLpm : INFINITY;
 }
 
 float ProcessCalculator::approachFraction(float elapsedMin, float tauMin) {
@@ -35,55 +29,49 @@ float ProcessCalculator::approachFraction(float elapsedMin, float tauMin) {
   return 1.0f - std::exp(-elapsedMin / tauMin);
 }
 
-ProcessPlan ProcessCalculator::plan(const Recipe& r, float reactorVolumeL, float gasTempC,
-                                    float pressureAtm) {
+ProcessPlan ProcessCalculator::plan(const Recipe& r, const PumpFlows& flows,
+                                    float reactorVolumeL) {
   ProcessPlan p{};
-  const float vm = molarVolumeL(gasTempC, pressureAtm);
-
-  p.totalFlowLpm = 2.0f * r.pumpFlowLpm;
-  p.residenceTimeMin = residenceTimeMin(reactorVolumeL, r.pumpFlowLpm);
+  p.flowALpm = flows.aLpm > 0.0f ? flows.aLpm : 0.0f;
+  p.flowBLpm = flows.bLpm > 0.0f ? flows.bLpm : 0.0f;
+  p.totalFlowLpm = p.flowALpm + p.flowBLpm;
+  p.residenceTimeMin = residenceTimeMin(reactorVolumeL, p.totalFlowLpm);
   p.steadyStateMin = 3.0f * p.residenceTimeMin;
   p.durationMin = static_cast<float>(r.durationS) / 60.0f;
-  p.residenceTimesInRun = p.residenceTimeMin > 0.0f ? p.durationMin / p.residenceTimeMin : 0.0f;
+  p.residenceTimesInRun =
+      std::isfinite(p.residenceTimeMin) && p.residenceTimeMin > 0.0f
+          ? p.durationMin / p.residenceTimeMin
+          : 0.0f;
 
-  p.feedAL = r.pumpFlowLpm * p.durationMin;
-  p.feedBL = p.feedAL;
+  p.feedAL = p.flowALpm * p.durationMin;
+  p.feedBL = p.flowBLpm * p.durationMin;
   p.effluentL = p.feedAL + p.feedBL;
   p.citricGrams = r.citricM * kMolarMassCitricAnhydrous * p.feedAL;
   p.bicarbonateGrams = r.bicarbonateM * kMolarMassBicarbonate * p.feedBL;
 
-  // Reactivo limitante, en "equivalentes de CO2" por litro de alimentación.
-  const float limitingPerFeedL = std::fmin(kCo2PerCitric * r.citricM, r.bicarbonateM);
-  p.co2PerLiterEffluentMol = limitingPerFeedL / 2.0f;  // dilución 1:1 en el reactor
-  p.co2RateMolMin = p.totalFlowLpm * p.co2PerLiterEffluentMol;
-  p.co2RateMlMin = p.co2RateMolMin * vm * 1000.0f;
+  const float acidEq = kBicarbonatePerCitric * r.citricM * p.flowALpm;  // mol/min de NaHCO3 necesarios.
+  const float baseIn = r.bicarbonateM * p.flowBLpm;                     // mol/min de NaHCO3 que entran.
+  p.stoichRatio = acidEq > 0.0f ? baseIn / acidEq : NAN;
 
-  // Todo lo alimentado reacciona (dentro del reactor o ya en el efluente).
-  p.co2TotalMol = r.pumpFlowLpm * p.durationMin * limitingPerFeedL;
-  p.co2TotalMl = p.co2TotalMol * vm * 1000.0f;
-
-  // Lo que se lleva disuelto el efluente (más lo que queda en el reactor) no llega a la fase gas.
-  const float dissolvedMol =
-      std::fmin(kCo2DissolvedMolPerL, p.co2PerLiterEffluentMol) * (p.effluentL + reactorVolumeL);
-  const float releasableMol = std::fmax(0.0f, p.co2TotalMol - dissolvedMol);
-  p.co2ReleasableMl = releasableMol * vm * 1000.0f;
+  const float mean = 0.5f * p.totalFlowLpm;
+  p.flowImbalance = mean > 0.0f ? std::fabs(p.flowALpm - p.flowBLpm) / mean : 0.0f;
   return p;
 }
 
-RecipeError ProcessCalculator::validate(const Recipe& r, float reactorVolumeL,
-                                        const FlowLimits& limits) {
-  if (!(r.pumpFlowLpm > 0.0f) || !std::isfinite(r.pumpFlowLpm)) return RecipeError::InvalidFlow;
+RecipeError ProcessCalculator::validate(const Recipe& r, const PumpFlows& flows,
+                                        float reactorVolumeL) {
+  // Primero se validan los campos de la receta.
   if (r.durationS == 0 || r.durationS > kMaxRunDurationS) return RecipeError::InvalidDuration;
   if (!(r.citricM >= 0.0f) || !(r.bicarbonateM >= 0.0f) || !std::isfinite(r.citricM) ||
       !std::isfinite(r.bicarbonateM))
     return RecipeError::InvalidConcentration;
   if (!(r.bottleCapacityL > 0.0f) || !std::isfinite(r.bottleCapacityL))
     return RecipeError::InvalidCapacity;
-  if (!(r.sweepAirLpm >= 0.0f) || !std::isfinite(r.sweepAirLpm)) return RecipeError::InvalidAirFlow;
+  if (!(flows.aLpm > 0.0f) || !(flows.bLpm > 0.0f) || !std::isfinite(flows.aLpm) ||
+      !std::isfinite(flows.bLpm))
+    return RecipeError::PumpNotCalibrated;
 
-  const ProcessPlan p = plan(r, reactorVolumeL);
+  const ProcessPlan p = plan(r, flows, reactorVolumeL);
   if (p.effluentL > kEffluentFaultFraction * r.bottleCapacityL) return RecipeError::ExceedsBottle;
-  if (r.pumpFlowLpm > limits.maxPumpLpm) return RecipeError::FlowAboveMax;
-  if (r.sweepAirLpm > 0.0f && r.sweepAirLpm > limits.maxAirLpm) return RecipeError::AirAboveMax;
   return RecipeError::None;
 }

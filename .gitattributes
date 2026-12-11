@@ -1,4 +1,4 @@
-# Finales de línea LF en el repositorio y en la copia de trabajo (también en Windows).
+# Finales de línea LF en todas las plataformas.
 * text=auto eol=lf
 
 # Binarios

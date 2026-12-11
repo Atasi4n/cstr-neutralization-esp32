@@ -1,3 +1,5 @@
+// Rutas REST, WebSocket y archivos estáticos del panel.
+
 #include "comm/WebPanel.h"
 
 #include <ArduinoJson.h>
@@ -14,19 +16,17 @@
 
 namespace {
 
-// Campos ausentes conservan el valor de `base`.
+// Los campos ausentes conservan el valor de `base`.
 Recipe recipeFromJson(JsonVariantConst j, const Recipe& base) {
   Recipe r = base;
-  r.pumpFlowLpm = j["pumpFlowLpm"] | r.pumpFlowLpm;
   r.durationS = j["durationS"] | r.durationS;
   r.citricM = j["citricM"] | r.citricM;
   r.bicarbonateM = j["bicarbonateM"] | r.bicarbonateM;
   r.bottleCapacityL = j["bottleCapacityL"] | r.bottleCapacityL;
-  r.sweepAirLpm = j["sweepAirLpm"] | r.sweepAirLpm;
   return r;
 }
 
-// Los callbacks de AsyncTCP corren todos en la misma tarea: un buffer estático basta.
+// Buffer compartido: todos los callbacks corren en la misma tarea.
 char gReplyBuf[2048];
 
 void badRequest(AsyncWebServerRequest* req, const char* why) {
@@ -58,9 +58,8 @@ bool WebPanel::begin(const char* ssid, const char* password) {
 }
 
 void WebPanel::addJsonRoute(const char* uri, ArJsonRequestHandlerFunction fn) {
-  // exact(): con un string simple la librería también acepta "uri/..." (p. ej. /api/recipe
-  // capturaría /api/recipe/preview).
-  auto* h = new AsyncCallbackJsonWebHandler(AsyncURIMatcher::exact(uri));  // una vez, en begin()
+  // Coincidencia exacta para que una ruta no capture sus subrutas.
+  auto* h = new AsyncCallbackJsonWebHandler(AsyncURIMatcher::exact(uri));
   h->setMethod(HTTP_POST);
   h->onRequest(std::move(fn));
   server_.addHandler(h);
@@ -69,24 +68,23 @@ void WebPanel::addJsonRoute(const char* uri, ArJsonRequestHandlerFunction fn) {
 void WebPanel::setupRoutes() {
   server_.on("/api/recipe", HTTP_GET, [this](AsyncWebServerRequest* req) {
     const Snapshot s = snapshot();
-    const size_t n = panel_json::recipeAndPlan(gReplyBuf, sizeof gReplyBuf, s.recipe,
-                                               reactorVolumeL_, s.limits);
+    const size_t n = panel_json::recipeAndPlan(gReplyBuf, sizeof gReplyBuf, s.recipe, s.flows,
+                                               reactorVolumeL_);
     if (n == 0) return req->send(500, "text/plain", "json overflow");
     req->send(200, "application/json", gReplyBuf);
   });
 
-  // Aplica la receta: va por la cola; el controlador la valida y solo la acepta en Idle.
-  // El resultado (lastReject / recipeError) llega por el WebSocket.
+  // Aplica la receta. El resultado llega por el WebSocket.
   addJsonRoute("/api/recipe", [this](AsyncWebServerRequest* req, JsonVariant& json) {
     pushCommand(req, Command::setRecipe(recipeFromJson(json, snapshot().recipe)));
   });
 
-  // Calcula consumo/efluente/CO2 de una receta candidata SIN aplicarla.
+  // Calcula el plan de una receta sin aplicarla.
   addJsonRoute("/api/recipe/preview", [this](AsyncWebServerRequest* req, JsonVariant& json) {
     const Snapshot s = snapshot();
     const Recipe r = recipeFromJson(json, s.recipe);
     const size_t n =
-        panel_json::recipeAndPlan(gReplyBuf, sizeof gReplyBuf, r, reactorVolumeL_, s.limits);
+        panel_json::recipeAndPlan(gReplyBuf, sizeof gReplyBuf, r, s.flows, reactorVolumeL_);
     if (n == 0) return req->send(500, "text/plain", "json overflow");
     req->send(200, "application/json", gReplyBuf);
   });
@@ -100,8 +98,36 @@ void WebPanel::setupRoutes() {
   server_.on("/api/cmd/reset", HTTP_POST, [this](AsyncWebServerRequest* req) {
     pushCommand(req, Command::of(CommandType::Reset));
   });
+  // Prueba de componentes: {"relays":["a","b","stirrer","valve"] o "all","on":true}
+  addJsonRoute("/api/manual", [this](AsyncWebServerRequest* req, JsonVariant& json) {
+    uint8_t mask = 0;
+    if (json["relays"].is<const char*>() && std::strcmp(json["relays"] | "", "all") == 0) {
+      mask = kRelayAll;
+    } else {
+      for (JsonVariant r : json["relays"].as<JsonArray>()) {
+        const char* n = r | "";
+        if (std::strcmp(n, "a") == 0) mask |= kRelayPumpA;
+        else if (std::strcmp(n, "b") == 0) mask |= kRelayPumpB;
+        else if (std::strcmp(n, "stirrer") == 0) mask |= kRelayStirrer;
+        else if (std::strcmp(n, "valve") == 0) mask |= kRelayValve;
+        else return badRequest(req, "rele invalido");
+      }
+    }
+    if (mask == 0) return badRequest(req, "sin reles");
+    CalArgs a;
+    a.target = mask;
+    a.value = (json["on"] | false) ? 1.0f : 0.0f;
+    pushCommand(req, Command::withCal(CommandType::ManualSet, a));
+  });
 
-  // Corrida actual (o la última).
+  // Modo prueba, corre sin vigilar el pH: {"on":true}
+  addJsonRoute("/api/cmd/testmode", [this](AsyncWebServerRequest* req, JsonVariant& json) {
+    CalArgs a;
+    a.value = (json["on"] | false) ? 1.0f : 0.0f;
+    pushCommand(req, Command::withCal(CommandType::SetTestMode, a));
+  });
+
+  // Corrida actual o la última.
   server_.on("/api/run.csv", HTTP_GET, [this](AsyncWebServerRequest* req) {
     const Snapshot s = snapshot();
     if (s.csvPath[0] == '\0' || !LittleFS.exists(s.csvPath))
@@ -138,36 +164,26 @@ void WebPanel::setupRoutes() {
 }
 
 void WebPanel::setupCalibrationRoutes() {
-  // Correr una bomba a duty fijo N segundos (el usuario recoge el líquido).
+  // Calibración de bombas: enciende una bomba N segundos.
   addJsonRoute("/api/cal/pump/run", [this](AsyncWebServerRequest* req, JsonVariant& json) {
     const int id = panel_json::pumpIdFromName(json["pump"] | "");
     if (id < 0) return badRequest(req, "bomba invalida");
     CalArgs a;
     a.target = static_cast<uint8_t>(id);
-    a.duty = (json["dutyPct"] | 0.0f) / 100.0f;
     a.seconds = json["seconds"] | 60.0f;
     pushCommand(req, Command::withCal(CommandType::CalibratePump, a));
   });
 
-  // Registrar los mL recogidos de una corrida de calibración.
-  addJsonRoute("/api/cal/pump/point", [this](AsyncWebServerRequest* req, JsonVariant& json) {
-    const int id = panel_json::pumpIdFromName(json["pump"] | "");
-    if (id < 0) return badRequest(req, "bomba invalida");
-    CalArgs a;
-    a.target = static_cast<uint8_t>(id);
-    a.duty = (json["dutyPct"] | 0.0f) / 100.0f;
-    a.seconds = json["seconds"] | 0.0f;
-    a.value = json["ml"] | -1.0f;
-    pushCommand(req, Command::withCal(CommandType::PumpCalPoint, a));
-  });
-
+  // Guarda el caudal de una bomba: mL recogidos en N segundos.
   addJsonRoute("/api/cal/pump/save", [this](AsyncWebServerRequest* req, JsonVariant& json) {
     const int id = panel_json::pumpIdFromName(json["pump"] | "");
     if (id < 0) return badRequest(req, "bomba invalida");
     CalArgs a;
     a.target = static_cast<uint8_t>(id);
-    a.duty = (json["minDutyPct"] | 0.0f) / 100.0f;
-    pushCommand(req, Command::withCal(CommandType::PumpCalSave, a));
+    a.seconds = json["seconds"] | 0.0f;
+    a.value = json["ml"] | -1.0f;
+    if (!(a.seconds > 0.0f) || !(a.value > 0.0f)) return badRequest(req, "mL o segundos invalidos");
+    pushCommand(req, Command::withCal(CommandType::PumpCalSet, a));
   });
 
   addJsonRoute("/api/cal/pump/clear", [this](AsyncWebServerRequest* req, JsonVariant& json) {
@@ -178,7 +194,7 @@ void WebPanel::setupCalibrationRoutes() {
     pushCommand(req, Command::withCal(CommandType::PumpCalClear, a));
   });
 
-  // pH: capturar el voltaje actual con la sonda en un buffer conocido.
+  // Captura el voltaje actual con la sonda en un buffer conocido.
   addJsonRoute("/api/cal/ph/capture", [this](AsyncWebServerRequest* req, JsonVariant& json) {
     CalArgs a;
     a.value = json["ph"] | -1.0f;
@@ -191,32 +207,19 @@ void WebPanel::setupCalibrationRoutes() {
   server_.on("/api/cal/ph/clear", HTTP_POST, [this](AsyncWebServerRequest* req) {
     pushCommand(req, Command::of(CommandType::PhCalClear));
   });
-
-  // Sondas de temperatura: asignar un rol a una dirección OneWire.
-  addJsonRoute("/api/cal/temp", [this](AsyncWebServerRequest* req, JsonVariant& json) {
-    const int role = panel_json::tempRoleFromName(json["role"] | "");
-    CalArgs a;
-    if (role < 0) return badRequest(req, "rol invalido");
-    if (!panel_json::parseAddress(json["addr"] | "", a.address))
-      return badRequest(req, "direccion invalida");
-    a.target = static_cast<uint8_t>(role);
-    pushCommand(req, Command::withCal(CommandType::TempAssign, a));
-  });
 }
 
 void WebPanel::setupSimRoutes() {
-  // {"fault":"highLevel"|"railLost"|"phDead","on":true}
+  // {"fault":"phDead","on":true}
   addJsonRoute("/api/sim/fault", [this](AsyncWebServerRequest* req, JsonVariant& json) {
     const char* name = json["fault"] | "";
     SimFault f;
-    if (std::strcmp(name, "highLevel") == 0) f = SimFault::HighLevel;
-    else if (std::strcmp(name, "railLost") == 0) f = SimFault::RailLost;
-    else if (std::strcmp(name, "phDead") == 0) f = SimFault::PhDead;
+    if (std::strcmp(name, "phDead") == 0) f = SimFault::PhDead;
     else return badRequest(req, "falla invalida");
     sim_->setFault(f, json["on"] | false);
     req->send(200, "application/json", "{\"ok\":true}");
   });
-  // {"ph":7.0} sumerge la sonda simulada en un buffer; {"ph":null} la devuelve al reactor.
+  // {"ph":7.0} sumerge la sonda simulada en un buffer. {"ph":null} la devuelve al reactor.
   addJsonRoute("/api/sim/buffer", [this](AsyncWebServerRequest* req, JsonVariant& json) {
     const float ph = json["ph"].is<float>() ? json["ph"].as<float>() : NAN;
     sim_->setProbeBuffer(ph);
@@ -236,10 +239,10 @@ WebPanel::Snapshot WebPanel::snapshot() {
   return s;
 }
 
-void WebPanel::setSnapshot(const Recipe& r, const FlowLimits& limits, const char* csvPath) {
+void WebPanel::setSnapshot(const Recipe& r, const PumpFlows& flows, const char* csvPath) {
   portENTER_CRITICAL(&mux_);
   snap_.recipe = r;
-  snap_.limits = limits;
+  snap_.flows = flows;
   std::strncpy(snap_.csvPath, csvPath ? csvPath : "", sizeof snap_.csvPath - 1);
   snap_.csvPath[sizeof snap_.csvPath - 1] = '\0';
   portEXIT_CRITICAL(&mux_);
