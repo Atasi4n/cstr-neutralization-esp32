@@ -1,6 +1,5 @@
 #pragma once
-// Filtro de mediana de ventana fija (sin memoria dinámica).
-// Uso típico: quitar picos de la sonda de pH causados por burbujas.
+// Filtro de mediana de ventana fija para eliminar picos de una señal.
 #include <cstddef>
 
 template <typename T, size_t N>
@@ -23,14 +22,13 @@ public:
   bool full() const { return count_ == N; }
   size_t size() const { return count_; }
 
-  // Mediana de las muestras disponibles. Con cantidad par devuelve el promedio
-  // de las dos centrales. Sin muestras devuelve T{}.
+  // Mediana de las muestras disponibles, T{} si no hay ninguna.
   T median() const {
     if (count_ == 0) return T{};
     T tmp[N];
-    // Mientras no esté lleno, las muestras ocupan [0, count_) porque head_ empieza en 0.
+    // Las muestras ocupan el inicio del arreglo hasta que se llena.
     for (size_t i = 0; i < count_; ++i) tmp[i] = buf_[i];
-    for (size_t i = 1; i < count_; ++i) {  // inserción: N es chico
+    for (size_t i = 1; i < count_; ++i) {  // Ordenamiento por inserción.
       T key = tmp[i];
       size_t j = i;
       while (j > 0 && tmp[j - 1] > key) {

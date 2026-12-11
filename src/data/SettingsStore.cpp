@@ -1,10 +1,11 @@
+// Implementación de la persistencia con Preferences.
+
 #include "data/SettingsStore.h"
 
 #include <Preferences.h>
 
 namespace {
-// Caudal calibrado (L/min) de cada bomba de velocidad fija. Claves nuevas: las de la
-// calibración vieja por duty ("a_a", "a_b", "a_min") se ignoran.
+// Caudal calibrado de cada bomba en L/min.
 const char* pumpKey(PumpId id) { return id == PumpId::A ? "a_lpm" : "b_lpm"; }
 }  // namespace
 

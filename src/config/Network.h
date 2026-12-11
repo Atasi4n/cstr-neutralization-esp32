@@ -1,8 +1,6 @@
 #pragma once
-// Red del Access Point. Para cambiar la clave sin versionarla, crear src/config/Secrets.h
-// (está en .gitignore) con:
-//   namespace secrets { constexpr const char* kApSsid = "...";
-//                       constexpr const char* kApPassword = "..."; }  // WPA2: >= 8 caracteres
+// Credenciales del punto de acceso Wi-Fi. Se pueden reemplazar creando
+// src/config/Secrets.h, que no se versiona.
 #if __has_include("config/Secrets.h")
 #include "config/Secrets.h"
 #else

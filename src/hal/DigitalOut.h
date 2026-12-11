@@ -1,13 +1,6 @@
 #pragma once
-// Salida digital todo/nada (entrada de un módulo de relé). Polaridad configurable.
-//
-// Relés activos en BAJO -> salida OPEN-DRAIN: encendido = pin a 0 V; apagado = pin "suelto"
-// (alta impedancia). Con push-pull, el "apagado" sería 3.3 V y en los módulos de 5 V eso NO alcanza
-// para cortar el optoacoplador (o el transistor PNP): el relé queda activado siempre. Suelto, no
-// circula corriente por la entrada y el relé se suelta. (El pin queda unos µA por encima de 3.3 V a
-// través de su diodo de protección: es lo habitual con estos módulos.)
-//
-// Relés activos en ALTO -> push-pull normal (3.3 V = encendido).
+// Salida digital para un relé, con polaridad configurable. Los relés activos en
+// bajo usan open-drain para que se suelten correctamente.
 #include <Arduino.h>
 
 class DigitalOut {
@@ -16,12 +9,12 @@ public:
 
   void begin() {
     pinMode(pin_, activeLow_ ? OUTPUT_OPEN_DRAIN : OUTPUT);
-    write(false);  // inactivo (relé suelto) desde el arranque
+    write(false);  // Relé suelto desde el arranque.
   }
 
   void write(bool active) {
     active_ = active;
-    // Activo en bajo: LOW = encendido; HIGH en open-drain = pin suelto = apagado.
+    // Activo en bajo: LOW enciende y HIGH suelta el pin.
     digitalWrite(pin_, (active != activeLow_) ? HIGH : LOW);
   }
 

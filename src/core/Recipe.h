@@ -1,13 +1,12 @@
 #pragma once
-// Receta de una corrida. Las bombas son de velocidad fija: su caudal sale de la calibración
-// (medido a mano), no de la receta. La receta fija el TIEMPO de bombeo y las concentraciones.
+// Parámetros de una corrida: tiempo de bombeo, concentraciones y botellón.
 #include <cstdint>
 
 struct Recipe {
-  uint32_t durationS = 1800;       // tiempo de BOMBEO (las pausas no cuentan)
-  float citricM = 0.05f;           // [ácido cítrico] en la alimentación A
-  float bicarbonateM = 0.15f;      // [NaHCO3] en la alimentación B
-  float bottleCapacityL = 19.0f;   // capacidad del botellón de efluente
+  uint32_t durationS = 1800;       // Tiempo de bombeo.
+  float citricM = 0.05f;           // Ácido cítrico en la alimentación A.
+  float bicarbonateM = 0.15f;      // NaHCO3 en la alimentación B.
+  float bottleCapacityL = 19.0f;   // Capacidad del botellón de efluente.
 
   uint32_t durationMs() const { return durationS * 1000UL; }
 

@@ -1,3 +1,5 @@
+// Evaluación de las condiciones de falla.
+
 #include "core/SafetyMonitor.h"
 
 SafetyMonitor::SafetyMonitor(const PhProbe& ph, const PumpActuator& pumpA,
@@ -13,8 +15,7 @@ float SafetyMonitor::effluentL() const {
 FaultFlags SafetyMonitor::evaluate(uint32_t nowMs) {
   FaultFlags f;
 
-  // Sin calibración no hay pH aunque el módulo entregue voltaje: es otra falla (y otro remedio).
-  // El contador de "sin lectura" arranca recién cuando hay calibración.
+  // El tiempo sin lectura solo se cuenta con la sonda calibrada.
   if (!ph_.calibrated()) {
     f.set(Fault::PhNotCalibrated);
     lastPhOkMs_ = nowMs;

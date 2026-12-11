@@ -1,8 +1,5 @@
 #pragma once
-// Puntos de calibración de pH tomados desde el panel (en RAM hasta "Guardar"):
-// (pH del buffer, voltaje, temperatura) -> PhCalibration a la temperatura media.
-// Las bombas no necesitan puntos: su calibración simple es una sola medición (PumpCalibration).
-// Matemática pura (sin Arduino): se prueba en env:native.
+// Reúne los puntos de calibración de pH antes de guardarlos.
 #include <cstddef>
 #include <cstdint>
 
@@ -18,7 +15,7 @@ class CalibrationBook {
 public:
   static constexpr size_t kMaxPhPoints = 3;
 
-  // Si ya hay un punto a menos de 0.5 unidades de pH, lo reemplaza (recaptura del mismo buffer).
+  // Un punto del mismo buffer reemplaza al anterior.
   bool addPhPoint(float ph, float volts, float tempC);
   void clearPh() { phCount_ = 0; }
   bool fitPh(PhCalibration& out) const;

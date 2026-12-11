@@ -1,3 +1,6 @@
+// Arranque y ciclo principal: inicializa el hardware, publica el estado, guarda
+// la configuración y atiende la consola serie.
+
 #include "ReactorApp.h"
 
 #include <WiFi.h>
@@ -19,9 +22,9 @@ const Sample& loggerAt(const void* ctx, size_t i) {
 
 PumpCalibration ReactorApp::defaultPumpCal() {
 #ifdef SIMULATION
-  return PumpCalibration(0.25f);  // para usar el panel sin calibrar primero
+  return PumpCalibration(0.25f);  // Permite usar el panel sin calibrar primero.
 #else
-  return PumpCalibration{};  // sin calibrar: el inicio queda bloqueado hasta medir el caudal
+  return PumpCalibration{};  // Sin calibrar: el inicio queda bloqueado.
 #endif
 }
 
@@ -32,11 +35,11 @@ ReactorApp::ReactorApp()
                   ControllerConfig{kReactorVolumeL, kStoppedTailMs}, this) {}
 
 void ReactorApp::begin() {
-  // 1) Relés sueltos ANTES que cualquier otra cosa.
+  // Relés sueltos antes que cualquier otra cosa.
   pumpA_.begin();
   pumpB_.begin();
   stirrer_.begin();
-  outletValve_.begin();  // cerrada
+  outletValve_.begin();  // Cerrada.
 
   Serial.begin(115200);
   Serial.println();
@@ -79,7 +82,7 @@ void ReactorApp::loadSettings() {
   phSaved_ = settings_.loadPh(phCal);
   if (phSaved_) ph_.setCalibration(phCal);
 
-  // La receta guardada entra por la cola como cualquier otra: el controlador la valida.
+  // La receta guardada se envía por la cola para que el controlador la valide.
   Recipe r;
   if (settings_.loadRecipe(r)) queue_.push(Command::setRecipe(r));
   lastRecipe_ = controller_.recipe();
@@ -120,7 +123,7 @@ bool ReactorApp::applyConfig(const Command& cmd) {
 
     case CommandType::PhCalCapture: {
       const float v = ph_.volts();
-      if (!std::isfinite(v)) return false;  // sin lectura de la sonda
+      if (!std::isfinite(v)) return false;  // Sin lectura de la sonda.
       return calBook_.addPhPoint(a.value, v, temps_.tempC(TempRole::Reactor));
     }
 
@@ -156,14 +159,14 @@ void ReactorApp::update() {
 }
 
 // ── Consola serie de diagnóstico ─────────────────────────────
-// Los comandos van por la MISMA cola que el panel: el controlador decide (y puede rechazar).
+// Los comandos usan la misma cola que el panel.
 void ReactorApp::printHelp() {
   Serial.println("[consola] comandos: st | inicio | pausa | reset | prueba 1|0 | bomba a|b <s> |"
                  " rele a|b|ag|va|todos 1|0 | ayuda");
 }
 
 void ReactorApp::printStatus() {
-  // Nivel REAL de cada pin de relé (open-drain: 0 = activado; suelto = lo que fije el módulo).
+  // Nivel real de cada pin de relé.
   const int pa = digitalRead(pins::kRelayPumpA), pb = digitalRead(pins::kRelayPumpB);
   const int ps = digitalRead(pins::kRelayStirrer), pv = digitalRead(pins::kRelayValve);
   const FaultFlags f = controller_.activeFaults();
@@ -202,7 +205,7 @@ void ReactorApp::serviceConsole() {
     a.value = l[7] == '1' ? 1.0f : 0.0f;
     queue_.push(Command::withCal(CommandType::SetTestMode, a));
   } else if (std::strncmp(l, "rele ", 5) == 0) {
-    // rele <a|b|ag|va|todos> <1|0>  (prueba de componentes)
+    // Prueba de componentes: rele <a|b|ag|va|todos> <1|0>
     const char* arg = l + 5;
     uint8_t mask = 0;
     if (std::strncmp(arg, "todos ", 6) == 0) mask = kRelayAll;
@@ -275,7 +278,7 @@ void ReactorApp::everySecond(uint32_t nowMs) {
   if (wasLogging_ && !logging) logger_.endRun();
   wasLogging_ = logging;
 
-  // Receta aceptada por el controlador -> persistir.
+  // Guarda la receta aceptada por el controlador.
   if (controller_.recipe() != lastRecipe_) {
     lastRecipe_ = controller_.recipe();
     settings_.saveRecipe(lastRecipe_);
@@ -283,14 +286,14 @@ void ReactorApp::everySecond(uint32_t nowMs) {
     sim_.setFeeds(lastRecipe_.citricM, lastRecipe_.bicarbonateM);
 #endif
   }
-  publishSnapshot();  // receta, caudales calibrados y ruta del CSV
+  publishSnapshot();
 
   const State st = controller_.state();
   if (st != lastState_) {
     Serial.printf("[reactor] estado: %s -> %s (fallas 0x%02x)\n", stateName(lastState_),
                   stateName(st), controller_.latchedFaults().bits);
 #ifdef SIMULATION
-    // El operador vació y rellenó (no aplica al terminar una calibración de bomba).
+    // El operador vació el botellón y rellenó el reactor.
     if (st == State::Idle && lastState_ != State::Calibrating) sim_.reset();
 #endif
     lastState_ = st;

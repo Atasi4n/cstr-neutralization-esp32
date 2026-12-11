@@ -1,16 +1,14 @@
 #pragma once
-// Bitmask de fallas de seguridad.
-// Bits libres: 0 (era el flotador), 2 (CO2 sin lectura) y 3 (sin 12 V), quitados en el montaje
-// real. No se renumera para que la columna `faults` de los CSV viejos signifique lo mismo.
+// Fallas de seguridad representadas como máscara de bits.
 #include <cstdint>
 
 enum class Fault : uint16_t {
-  PhStale = 1u << 1,         // pH calibrado pero sin lectura válida > N s
-  EffluentFull = 1u << 4,    // efluente >= 90 % de la capacidad del botellón
-  PhNotCalibrated = 1u << 5, // la sonda de pH no tiene calibración guardada
+  PhStale = 1u << 1,         // pH sin lectura válida.
+  EffluentFull = 1u << 4,    // Botellón de efluente lleno.
+  PhNotCalibrated = 1u << 5, // Sonda de pH sin calibración.
 };
 
-// Fallas que el modo prueba ignora (correr sin pH para probar bombas, válvula y agitador).
+// Fallas que el modo prueba ignora.
 constexpr uint16_t kPhFaultBits =
     static_cast<uint16_t>(Fault::PhStale) | static_cast<uint16_t>(Fault::PhNotCalibrated);
 

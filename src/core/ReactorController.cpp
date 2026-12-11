@@ -1,3 +1,5 @@
+// Transiciones de estado, atención de comandos y control de actuadores.
+
 #include "core/ReactorController.h"
 
 #include "config/Constants.h"
@@ -63,9 +65,7 @@ FaultFlags ReactorController::blockingFaults() const {
 }
 
 void ReactorController::update(uint32_t nowMs) {
-  // 1) Seguridad. En Idle todo está apagado: las fallas solo bloquean el inicio.
-  //    Calibrando o probando componentes no importan (no hay corrida; el pH puede no estar
-  //    calibrado). En modo prueba se ignoran las fallas de pH.
+  // Seguridad. Las fallas no aplican en espera, calibración ni prueba de componentes.
   active_ = safety_.evaluate(nowMs);
   const FaultFlags blocking = blockingFaults();
   if (blocking.any() && state_ != State::Calibrating && state_ != State::Manual) {
@@ -77,11 +77,11 @@ void ReactorController::update(uint32_t nowMs) {
     }
   }
 
-  // 2) Comandos del panel web.
+  // Comandos.
   Command cmd;
   while (queue_.pop(cmd)) handle(cmd, nowMs);
 
-  // 3) Lógica del estado.
+  // Lógica del estado.
   if (state_ == State::Running) {
     pumpedMs_ += nowMs - lastMs_;
     if (pumpedMs_ >= recipe_.durationMs()) {
@@ -110,7 +110,7 @@ void ReactorController::handle(const Command& cmd, uint32_t nowMs) {
       lastReject_ = Reject::ConfigFailed;
       return;
     }
-    // Un caudal nuevo cambia el efluente previsto: revalidar la receta vigente.
+    // Un caudal nuevo cambia el efluente previsto.
     revalidateRecipe();
     return;
   }
@@ -139,7 +139,7 @@ void ReactorController::handle(const Command& cmd, uint32_t nowMs) {
       if (state_ == State::Running) transitionTo(State::Paused, nowMs);
       else if (state_ == State::Paused) transitionTo(State::Stopped, nowMs);
       else if (state_ == State::Calibrating || state_ == State::Manual)
-        transitionTo(State::Idle, nowMs);  // abortar: todo apagado
+        transitionTo(State::Idle, nowMs);  // Aborta y apaga todo.
       else lastReject_ = Reject::WrongState;
       return;
 
@@ -149,8 +149,7 @@ void ReactorController::handle(const Command& cmd, uint32_t nowMs) {
         return;
       }
       {
-        // Reset = el operador confirmó que vació el botellón: EffluentFull se
-        // resuelve justamente al volver a Idle (se ponen a cero los totales).
+        // Reset confirma que el botellón se vació.
         FaultFlags blocking = blockingFaults();
         blocking.bits &= static_cast<uint16_t>(~static_cast<uint16_t>(Fault::EffluentFull));
         if (blocking.any()) {
@@ -167,8 +166,7 @@ void ReactorController::handle(const Command& cmd, uint32_t nowMs) {
         return;
       }
       const RecipeError e = ProcessCalculator::validate(cmd.recipe, pumpFlows(), cfg_.reactorVolumeL);
-      // Sin bombas calibradas la receta se acepta igual (se puede preparar antes de calibrar);
-      // el inicio queda bloqueado hasta calibrarlas.
+      // La receta se acepta sin bombas calibradas, pero no permite iniciar.
       if (e != RecipeError::None && e != RecipeError::PumpNotCalibrated) {
         lastRecipeError_ = e;
         lastReject_ = Reject::InvalidRecipe;
@@ -200,12 +198,12 @@ void ReactorController::handle(const Command& cmd, uint32_t nowMs) {
       }
       const bool on = cmd.cal.value != 0.0f;
       if (state_ == State::Idle) {
-        if (!on) return;  // ya está todo apagado
+        if (!on) return;  // Ya está todo apagado.
         transitionTo(State::Manual, nowMs);
       }
       applyManual(mask, on);
       manualLastMs_ = nowMs;
-      if (!anyActuatorOn()) transitionTo(State::Idle, nowMs);  // todo apagado: fin de la prueba
+      if (!anyActuatorOn()) transitionTo(State::Idle, nowMs);  // Fin de la prueba.
       return;
     }
 
@@ -243,8 +241,7 @@ uint32_t ReactorController::manualRemainingMs(uint32_t nowMs) const {
   return elapsed >= constants::kManualTimeoutMs ? 0 : constants::kManualTimeoutMs - elapsed;
 }
 
-// Prueba de componentes: cada relé por separado, sin las reglas de la corrida (la válvula no
-// acompaña a las bombas). Sirve para revisar el cableado y la alimentación de cada carga.
+// Prueba de componentes: cada relé se maneja por separado.
 void ReactorController::applyManual(uint8_t mask, bool on) {
   if (mask & kRelayPumpA) on ? act_.pumpA.start() : act_.pumpA.stop();
   if (mask & kRelayPumpB) on ? act_.pumpB.start() : act_.pumpB.stop();
@@ -269,7 +266,7 @@ void ReactorController::transitionTo(State next, uint32_t nowMs) {
   const State prev = state_;
   onExit(prev, nowMs);
   state_ = next;
-  // Corrida nueva solo desde Idle (reanudar desde Paused conserva el cronómetro).
+  // Solo es una corrida nueva si viene de espera.
   if (next == State::Running && prev == State::Idle) {
     pumpedMs_ = 0;
     resetTotals();
@@ -282,20 +279,20 @@ void ReactorController::onEnter(State s, uint32_t nowMs) {
   switch (s) {
     case State::Idle:
       allOff();
-      resetTotals();  // el operador confirmó vaciado y rellenado
+      resetTotals();  // El botellón se vació.
       pumpedMs_ = 0;
       latched_.clear();
       break;
     case State::Running:
-      lastMs_ = nowMs;  // las pausas no suman tiempo de bombeo
+      lastMs_ = nowMs;  // Las pausas no suman tiempo de bombeo.
       act_.stirrer.on();
       pumpsOn();
       break;
     case State::Paused:
-      pumpsOff();  // agitador y registro siguen
+      pumpsOff();  // El agitador y el registro siguen.
       break;
     case State::Stopped:
-      pumpsOff();  // el agitador sigue tailMs mientras se registra la cola
+      pumpsOff();  // El agitador sigue mientras dura el registro final.
       endedAtMs_ = nowMs;
       break;
     case State::Fault:
@@ -303,12 +300,12 @@ void ReactorController::onEnter(State s, uint32_t nowMs) {
       endedAtMs_ = nowMs;
       break;
     case State::Calibrating:
-      allOff();  // válvula cerrada: se recoge en probeta, no en el reactor
+      allOff();  // La válvula queda cerrada.
       calStartMs_ = nowMs;
       pumpById(cal_.target)->start();
       break;
     case State::Manual:
-      allOff();  // se parte de todo apagado; ManualSet enciende lo pedido
+      allOff();  // Se parte de todo apagado.
       manualLastMs_ = nowMs;
       break;
   }
@@ -336,9 +333,7 @@ bool ReactorController::loggingActive(uint32_t nowMs) const {
   return false;
 }
 
-// La válvula de salida acompaña a las bombas: abierta solo mientras entra líquido
-// (Running). En pausa, fin, falla, Idle y calibración queda cerrada y el nivel se conserva.
-// El caudal de salida lo fija la llave de paso manual en serie.
+// La válvula de salida acompaña a las bombas.
 void ReactorController::pumpsOn() {
   act_.outletValve.open();
   act_.pumpA.start();

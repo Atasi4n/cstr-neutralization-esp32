@@ -1,4 +1,4 @@
-// Pruebas de la máquina de estados de ReactorController y de SafetyMonitor.
+// Pruebas de la máquina de estados y de las fallas de seguridad.
 #include <unity.h>
 
 #include "../fakes/Fakes.h"
@@ -339,7 +339,7 @@ void test_calibration_ignores_ph_fault() {
 }
 
 void test_calibrate_rejects_invalid_args() {
-  rig->queue.push(calRun(2, 60));  // bomba inexistente (ya no hay bomba de aire)
+  rig->queue.push(calRun(2, 60));  // Bomba inexistente.
   rig->tick();
   TEST_ASSERT_EQUAL(Reject::InvalidArgs, rig->ctl.lastReject());
   rig->queue.push(calRun(0, 0));   // sin duración
@@ -465,7 +465,7 @@ void test_reset_allowed_in_test_mode_without_ph() {
   TEST_ASSERT_EQUAL(State::Idle, rig->ctl.state());  // sin modo prueba vuelve a bloquear
 }
 
-// ── Prueba de componentes (estado Manual) ───────────────────
+// ── Prueba de componentes ───────────────────────────────────
 static Command manual(uint8_t mask, bool on) {
   CalArgs a;
   a.target = mask;

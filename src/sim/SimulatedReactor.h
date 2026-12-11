@@ -1,15 +1,6 @@
 #pragma once
-// Modelo CSTR para desarrollar sin hardware (env:sim). Lee el caudal de las bombas
-// (encendidas o no, con su caudal calibrado) y expone sensores simulados de pH y temperatura.
-// Solo entra líquido al reactor con la válvula de salida abierta (Running): al calibrar, la
-// bomba descarga en una probeta.
-// Sin Arduino: también compila en env:native.
-//
-// Modelo (mezcla perfecta, reacción instantánea):
-//   da/dt = (Q_A·C_A − Q·a)/V      db/dt = (Q_B·C_B − Q·b)/V        (a, b: especies totales)
-//   exceso ácido e = 3a − b  ->  pH ≈ 6.3 − 3.9·tanh(e/0.01) (ácido) | 6.3 + 1.9·tanh(−e/0.01)
-// La sonda de pH simulada entrega el VOLTAJE del módulo (ideal: 2.5 V en pH 7, −0.18 V/pH a 25 °C,
-// pendiente de Nernst ∝ T) y aplica una PhCalibration, igual que la real.
+// Modelo del reactor que reemplaza a los sensores de pH y temperatura para usar
+// el sistema sin hardware.
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -28,9 +19,9 @@ public:
     float ambientC = 25.0f;
   };
 
-  // Módulo de pH ideal (lo que una calibración perfecta recuperaría).
+  // Módulo de pH ideal.
   static constexpr float kModuleVoltsAtPh7 = 2.5f;
-  static constexpr float kModuleSlopeVPerPh = -0.18f;  // a 25 °C
+  static constexpr float kModuleSlopeVPerPh = -0.18f;  // Pendiente a 25 °C.
 
   SimulatedReactor(const PumpActuator& pumpA, const PumpActuator& pumpB,
                    const ValveActuator& valve, Params p);
@@ -41,7 +32,7 @@ public:
     p_.feedCitricM = citricM;
     p_.feedBicarbonateM = bicarbonateM;
   }
-  void reset();  // agua destilada recién cargada
+  void reset();  // Reactor con agua destilada.
   void update(uint32_t nowMs);
 
   CalibratedPhProbe& ph() { return ph_; }
@@ -53,14 +44,14 @@ public:
   void setProbeBuffer(float ph) override { buffer_.store(ph); }
   float probeBuffer() const override { return buffer_.load(); }
 
-  // Valor "verdadero" del modelo (diagnóstico).
+  // Valor real del modelo.
   float truePh() const { return phTrue_; }
 
-  // Calibración que recupera exactamente el módulo ideal.
+  // Calibración exacta del módulo ideal.
   static PhCalibration idealCalibration();
 
 private:
-  float noise(float amplitude);  // uniforme en [−amplitude, amplitude]
+  float noise(float amplitude);  // Ruido uniforme en ±amplitude.
   float computePh() const;
   bool has(SimFault f) const { return (faults_.load() & static_cast<uint8_t>(f)) != 0; }
 
@@ -82,7 +73,7 @@ private:
     void update(uint32_t) override {}
     bool healthy() const override { return true; }
     float tempC(TempRole role) const override {
-      // Como el hardware real: un solo DHT11 (reactor); sin sondas en las alimentaciones.
+      // Solo hay sonda en el reactor.
       return role == TempRole::Reactor ? r_.tReactor_ : NAN;
     }
     SimulatedReactor& r_;

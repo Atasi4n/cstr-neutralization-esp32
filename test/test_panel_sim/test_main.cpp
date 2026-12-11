@@ -1,4 +1,4 @@
-// Pruebas de JsonWriter, mensajes del panel y del modelo SimulatedReactor.
+// Pruebas del JSON del panel y del reactor simulado.
 #include <unity.h>
 
 #include <cmath>
@@ -108,7 +108,7 @@ void test_history_chunks_fit_buffer() {
   }
   char buf[2048];
   const size_t n = panel_json::historyChunk(buf, sizeof buf, 1, sampleAt, nullptr, 50, 40, false);
-  TEST_ASSERT_TRUE(n > 0);  // el tamaño de bloque del firmware (40) cabe en 2 KB
+  TEST_ASSERT_TRUE(n > 0);  // El bloque del firmware cabe en 2 KB.
   TEST_ASSERT_TRUE(contains(buf, "\"samples\":[[5000.0,5000.0,6.300,24.80]"));
   const size_t empty = panel_json::historyChunk(buf, sizeof buf, 1, sampleAt, nullptr, 0, 0, true);
   TEST_ASSERT_TRUE(empty > 0);
@@ -169,7 +169,7 @@ void test_sim_no_feed_with_valve_closed() {
 void test_pump_names() {
   TEST_ASSERT_EQUAL(0, panel_json::pumpIdFromName("A"));
   TEST_ASSERT_EQUAL(1, panel_json::pumpIdFromName("B"));
-  TEST_ASSERT_EQUAL(-1, panel_json::pumpIdFromName("air"));  // ya no hay bomba de aire
+  TEST_ASSERT_EQUAL(-1, panel_json::pumpIdFromName("air"));  // Bomba inexistente.
   TEST_ASSERT_EQUAL(-1, panel_json::pumpIdFromName("C"));
 }
 

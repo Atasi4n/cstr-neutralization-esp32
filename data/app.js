@@ -1,10 +1,8 @@
-// Panel del reactor CSTR. Se sirve desde LittleFS del ESP32 (sin internet en modo AP).
-// Recibe por WebSocket (/ws): {"type":"status",...} cada 1 s y {"type":"history",...} al conectar.
-// Los comandos van por REST y el firmware los encola; nunca se actúa directo sobre el hardware.
+// Lógica del panel: estado en vivo, gráfico de pH, receta, calibraciones y corridas.
 'use strict';
 
 const $ = (id) => document.getElementById(id);
-const MAX_POINTS = 7200; // 2 h a 1 Hz en el navegador (el ESP32 solo guarda 10 min en RAM)
+const MAX_POINTS = 7200; // 2 h de puntos en el navegador.
 
 const STATE_TEXT = {
   idle: 'En espera', running: 'En marcha', paused: 'En pausa', stopped: 'Detenido', fault: 'FALLA',
@@ -16,10 +14,10 @@ let serverRecipe = null;   // receta vigente en el ESP32
 let serverPlan = null;     // plan de la receta vigente
 let formDirty = false;
 let previewApplicable = true;
-let tempEnabled = false;   // el firmware mide temperatura (status.temp)
+let tempEnabled = false;   // El firmware mide temperatura.
 let cmdSentAt = 0;
 let currentRunId = null;
-let t0 = null;             // t (s desde arranque del ESP32) de la primera muestra de la corrida
+let t0 = null;             // Tiempo de la primera muestra de la corrida.
 let historyBuf = null;     // bloques de historial en curso
 
 // ── Utilidades ───────────────────────────────────────────────
@@ -85,8 +83,7 @@ const chart = new Chart($('chart'), {
 });
 
 // ── Zoom vertical del pH ─────────────────────────────────────
-// Con zoom: eje fijo en ZOOM_MIN–ZOOM_MAX; si el pH registrado sale de ahí, el eje se amplía hasta
-// cubrirlo (con un margen y redondeado a 0.5). Sin zoom: escala automática de Chart.js (2–9 sugerido).
+// Con zoom el eje queda fijo y solo se amplía si el pH sale del rango.
 const ZOOM_MIN = 4, ZOOM_MAX = 8, ZOOM_MARGIN = 0.2;
 const storage = (() => { try { return window.localStorage; } catch { return null; } })();
 let phZoom = (() => { try { return storage && storage.getItem('phZoom') === '1'; } catch { return false; } })();
@@ -170,7 +167,7 @@ function onHistory(msg) {
   if (!msg.final) return;
   const samples = historyBuf;
   historyBuf = null;
-  // Reemplaza el gráfico por el historial del ESP32 + lo recibido en vivo después.
+  // Reemplaza el gráfico por el historial y lo recibido en vivo.
   const live = chart.data.datasets[0].data.length && t0 !== null
     ? chart.data.datasets[0].data.map((p) => [p.x * 60 + t0, p.y])
     : [];
@@ -233,7 +230,7 @@ function onStatus(st) {
   updateCalibrationStatus(st, connected);
   if (prev && prev.state !== st.state) loadRuns();
 
-  // Rechazo del último comando (se muestra solo justo después de enviarlo).
+  // Muestra el rechazo del último comando.
   if (Date.now() - cmdSentAt < 3000 && st.reject !== 'ok') {
     let txt = `Rechazado: ${st.reject}`;
     if (st.reject === 'receta invalida') txt += ` (${st.recipeError})`;
@@ -271,7 +268,7 @@ function onStatus(st) {
   $('flowVal').textContent = `${fmt(s.qA, 2)} / ${fmt(s.qB, 2)}`;
   $('pumpCalVal').textContent = st.pumpsCal ? 'calibradas' : 'sin calibrar';
 
-  // El ESP32 aplica la receta en el siguiente ciclo: refrescarla al volver a Idle o tras un cambio.
+  // Refresca la receta cuando el ESP32 la aplica.
   if (prev && prev.state !== st.state && st.state === 'idle') loadRecipe();
   updateApplyButton();
 }
@@ -455,7 +452,7 @@ $('btnRuns').onclick = loadRuns;
 // ── Calibración ──────────────────────────────────────────────
 let calSentAt = 0;
 let lastCal = null;
-let lastCalRun = null;  // {pump, seconds} de la última vez que se encendió una bomba para calibrar
+let lastCalRun = null;  // Última bomba encendida para calibrar.
 
 async function postJson(url, body) {
   const r = await fetch(url, {
@@ -494,7 +491,7 @@ let lastFlowsKey = null;
 function onCal(cal) {
   lastCal = cal;
   renderPumpCal();
-  // Caudal de una bomba nuevo: recalcular el plan (τ, consumos, estequiometría).
+  // Un caudal nuevo obliga a recalcular el plan.
   const flowsKey = cal.pumps.map((p) => p.lpm.toFixed(4)).join('/');
   if (lastFlowsKey !== null && flowsKey !== lastFlowsKey) {
     if (formDirty) preview(); else loadRecipe();
@@ -523,8 +520,7 @@ $('btnCalRun').onclick = () => {
 
 $('btnCalSave').onclick = () => {
   const ml = Number($('calMl').value);
-  // Los segundos son los de la última vez que se encendió esa bomba, o los del formulario
-  // (medición hecha a mano).
+  // Usa los segundos del último encendido o los del formulario.
   const seconds = lastCalRun && lastCalRun.pump === selectedPump() ? lastCalRun.seconds
                                                                     : Number($('calSeconds').value);
   calAction('/api/cal/pump/save', { pump: selectedPump(), seconds, ml }, `caudal guardado (${ml} mL en ${seconds} s)`);

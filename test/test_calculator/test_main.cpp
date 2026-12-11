@@ -1,5 +1,4 @@
-// Pruebas de ProcessCalculator (bombas de velocidad fija, caudal medido a mano).
-// Valores de referencia: tabla de CLAUDE.md §3.
+// Pruebas de ProcessCalculator.
 #include <unity.h>
 
 #include <cmath>
@@ -53,12 +52,12 @@ void test_plan_consumption_and_effluent() {
 }
 
 void test_plan_with_different_pump_flows() {
-  // Bombas fijas distintas: A 0.30, B 0.20 L/min.
+  // Bombas con caudales distintos: A 0.30 y B 0.20 L/min.
   const ProcessPlan p = ProcessCalculator::plan(recipe(600), flows(0.30f, 0.20f), 2.5f);
   TEST_ASSERT_FLOAT_WITHIN(1e-4f, 0.5f, p.totalFlowLpm);
   TEST_ASSERT_FLOAT_WITHIN(1e-3f, 3.0f, p.feedAL);
   TEST_ASSERT_FLOAT_WITHIN(1e-3f, 2.0f, p.feedBL);
-  // NaHCO3 que entra 0.15·0.20 = 0.030; necesario 3·0.05·0.30 = 0.045 -> 0.667 (sobra ácido)
+  // Entra 0.15·0.20 = 0.030 de NaHCO3 y se necesita 3·0.05·0.30 = 0.045: sobra ácido.
   TEST_ASSERT_FLOAT_WITHIN(1e-3f, 0.667f, p.stoichRatio);
   TEST_ASSERT_FLOAT_WITHIN(1e-3f, 0.4f, p.flowImbalance);  // 0.1 / 0.25
 }

@@ -1,3 +1,5 @@
+// Cálculo del caudal a partir de una medición.
+
 #include "devices/PumpCalibration.h"
 
 #include <cmath>

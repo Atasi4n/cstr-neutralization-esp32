@@ -1,6 +1,5 @@
 #pragma once
-// Única fuente de verdad del proceso y ÚNICO objeto que mueve actuadores.
-// Orden en cada update(): 1) seguridad -> 2) comandos de la cola -> 3) lógica del estado.
+// Máquina de estados del reactor. Es el único objeto que mueve los actuadores.
 #include <cstdint>
 
 #include "core/Commands.h"
@@ -10,17 +9,17 @@
 #include "core/Recipe.h"
 #include "core/SafetyMonitor.h"
 
-// Manual = prueba de componentes: relés encendidos a mano desde el panel (sin corrida).
+// Manual es la prueba de componentes.
 enum class State : uint8_t { Idle, Running, Paused, Stopped, Fault, Calibrating, Manual };
 const char* stateName(State s);
 
-// Por qué se rechazó el último comando (para mostrar en el panel).
+// Motivo del rechazo del último comando.
 enum class Reject : uint8_t { None, WrongState, InvalidRecipe, FaultActive, InvalidArgs, ConfigFailed };
 const char* rejectName(Reject r);
 
 struct ControllerConfig {
   float reactorVolumeL;
-  uint32_t tailMs;      // tras Stopped/Fault: seguir registrando (y en Stopped, agitando)
+  uint32_t tailMs;      // Tiempo de registro tras detenerse o fallar.
 };
 
 class ReactorController {
@@ -29,35 +28,35 @@ public:
     PumpActuator& pumpA;
     PumpActuator& pumpB;
     SwitchActuator& stirrer;
-    ValveActuator& outletValve;  // salida de líquido: abierta solo en Running
+    ValveActuator& outletValve;  // Abierta solo en marcha.
   };
 
   ReactorController(CommandSource& queue, SafetyMonitor& safety, const Actuators& act,
                     ControllerConfig cfg, ConfigHandler* config = nullptr);
 
-  void begin(uint32_t nowMs);   // todo apagado, estado Idle
+  void begin(uint32_t nowMs);   // Todo apagado, en espera.
   void update(uint32_t nowMs);
 
   State state() const { return state_; }
   const Recipe& recipe() const { return recipe_; }
   uint32_t pumpedMs() const { return pumpedMs_; }
   uint32_t remainingMs() const;
-  FaultFlags activeFaults() const { return active_; }    // evaluación más reciente
-  FaultFlags blockingFaults() const;                     // las que cuentan (modo prueba sin pH)
+  FaultFlags activeFaults() const { return active_; }    // Fallas detectadas.
+  FaultFlags blockingFaults() const;                     // Fallas que impiden operar.
   bool testMode() const { return testMode_; }
-  FaultFlags latchedFaults() const { return latched_; }  // las que causaron / ocurrieron en Fault
+  FaultFlags latchedFaults() const { return latched_; }  // Fallas que llevaron al estado de falla.
   Reject lastReject() const { return lastReject_; }
   RecipeError lastRecipeError() const { return lastRecipeError_; }
-  uint32_t runId() const { return runId_; }   // cambia al iniciar una corrida nueva
+  uint32_t runId() const { return runId_; }   // Cambia al iniciar una corrida.
   bool loggingActive(uint32_t nowMs) const;
-  PumpFlows pumpFlows() const;                // caudales calibrados
+  PumpFlows pumpFlows() const;                // Caudales calibrados.
 
-  // Calibración en curso (estado Calibrating).
+  // Calibración en curso.
   uint8_t calibrationTarget() const { return cal_.target; }
   float calibrationSeconds() const { return cal_.seconds; }
   uint32_t calibrationRemainingMs(uint32_t nowMs) const;
 
-  // Prueba de componentes (estado Manual): ms hasta el apagado automático.
+  // Tiempo hasta el apagado automático de la prueba de componentes.
   uint32_t manualRemainingMs(uint32_t nowMs) const;
 
 private:
@@ -70,8 +69,8 @@ private:
 
   void applyManual(uint8_t mask, bool on);
   bool anyActuatorOn() const;
-  void pumpsOn();   // bombas + válvula de salida abierta
-  void pumpsOff();  // bombas + válvula de salida cerrada
+  void pumpsOn();   // Enciende las bombas y abre la válvula.
+  void pumpsOff();  // Apaga las bombas y cierra la válvula.
   void allOff();
   void resetTotals();
 
@@ -89,10 +88,10 @@ private:
   RecipeError lastRecipeError_ = RecipeError::None;
   uint32_t pumpedMs_ = 0;
   uint32_t lastMs_ = 0;
-  uint32_t endedAtMs_ = 0;  // entrada a Stopped / Fault
+  uint32_t endedAtMs_ = 0;  // Momento en que se detuvo o falló.
   uint32_t runId_ = 0;
   CalArgs cal_{};
   uint32_t calStartMs_ = 0;
-  bool testMode_ = false;  // no persiste: se apaga al reiniciar
-  uint32_t manualLastMs_ = 0;  // último ManualSet (para el apagado automático)
+  bool testMode_ = false;  // Se apaga al reiniciar.
+  uint32_t manualLastMs_ = 0;  // Último comando ManualSet.
 };

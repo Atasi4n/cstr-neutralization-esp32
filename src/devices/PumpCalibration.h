@@ -1,7 +1,5 @@
 #pragma once
-// Calibración simple de una bomba de velocidad fija (relé): su caudal en L/min.
-// Se obtiene corriendo la bomba N segundos y midiendo los mL recogidos (desde el panel o a mano).
-// Matemática pura (sin Arduino): se prueba en env:native.
+// Calibración de una bomba: su caudal en L/min.
 
 class PumpCalibration {
 public:
@@ -11,10 +9,10 @@ public:
   float flowLpm() const { return flowLpm_; }
   bool valid() const { return flowLpm_ > 0.0f; }
 
-  // mL recogidos en `seconds` -> L/min. 0 si los datos no son válidos.
+  // Convierte mL recogidos en un tiempo a L/min. 0 si los datos no son válidos.
   static float lpmFromCollected(float milliliters, float seconds);
 
-  // Calibración a partir de una medición. false (y `out` intacto) si los datos no son válidos.
+  // Crea la calibración a partir de una medición. Devuelve false si no es válida.
   static bool fromCollected(float milliliters, float seconds, PumpCalibration& out);
 
 private:

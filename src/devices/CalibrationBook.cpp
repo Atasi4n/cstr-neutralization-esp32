@@ -1,3 +1,5 @@
+// Implementación de la captura de puntos de calibración.
+
 #include "devices/CalibrationBook.h"
 
 #include <cmath>

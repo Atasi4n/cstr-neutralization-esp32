@@ -1,11 +1,10 @@
 #pragma once
-// Muestra compacta de 1 Hz para el panel, el buffer circular y el CSV.
-// NAN = sin lectura válida.
+// Muestra periódica del proceso para el panel y el CSV. NAN indica sin lectura.
 #include <cstdint>
 
 struct Sample {
-  uint32_t tMs;          // millis() al armar la muestra
-  uint32_t pumpedMs;     // tiempo de bombeo de la corrida
+  uint32_t tMs;          // Momento de la muestra.
+  uint32_t pumpedMs;     // Tiempo de bombeo.
   float ph;
   float tReactorC;
   float tFeedAC;

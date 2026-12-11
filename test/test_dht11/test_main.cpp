@@ -1,4 +1,4 @@
-// Pruebas de la decodificación de la trama del DHT11 (util/Dht11Decoder.h).
+// Pruebas de la decodificación del DHT11.
 #include <unity.h>
 
 #include <cstdint>

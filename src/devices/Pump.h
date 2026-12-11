@@ -1,6 +1,5 @@
 #pragma once
-// Bomba de velocidad fija manejada por un relé. Su caudal es el de la calibración simple
-// (medido a mano); integra ese caudal para obtener los litros dispensados.
+// Bomba de caudal fijo controlada por un relé. Acumula el volumen bombeado.
 #include "core/Interfaces.h"
 #include "devices/PumpCalibration.h"
 #include "hal/DigitalOut.h"
@@ -9,9 +8,9 @@ class Pump : public PumpActuator {
 public:
   Pump(DigitalOut& relay, const PumpCalibration& cal) : relay_(relay), cal_(cal) {}
 
-  void begin() { relay_.begin(); }  // apagada
+  void begin() { relay_.begin(); }  // Apagada.
 
-  // Llamar periódicamente (cada ~100 ms) para integrar el volumen.
+  // Llamar periódicamente para acumular el volumen.
   void update(uint32_t nowMs) {
     if (haveLast_) liters_ += flowLpm() * (static_cast<float>(nowMs - lastMs_) / 60000.0f);
     lastMs_ = nowMs;

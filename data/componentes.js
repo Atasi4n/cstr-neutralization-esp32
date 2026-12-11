@@ -1,6 +1,4 @@
-// Prueba de componentes: enciende y apaga los 4 relés a mano (estado Manual del controlador).
-// Recibe el estado por el mismo WebSocket que el panel (/ws, mensaje "status" cada 1 s) y manda
-// las órdenes a POST /api/manual {"relays":[...]|"all","on":bool}; el firmware decide.
+// Página de prueba de componentes: enciende y apaga cada relé a mano.
 'use strict';
 
 const $ = (id) => document.getElementById(id);

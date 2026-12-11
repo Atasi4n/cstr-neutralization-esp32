@@ -1,3 +1,5 @@
+// Implementación de los cálculos del proceso.
+
 #include "core/ProcessCalculator.h"
 
 #include <cmath>
@@ -47,8 +49,8 @@ ProcessPlan ProcessCalculator::plan(const Recipe& r, const PumpFlows& flows,
   p.citricGrams = r.citricM * kMolarMassCitricAnhydrous * p.feedAL;
   p.bicarbonateGrams = r.bicarbonateM * kMolarMassBicarbonate * p.feedBL;
 
-  const float acidEq = kBicarbonatePerCitric * r.citricM * p.flowALpm;  // mol/min de NaHCO3 necesarios
-  const float baseIn = r.bicarbonateM * p.flowBLpm;                     // mol/min de NaHCO3 que entran
+  const float acidEq = kBicarbonatePerCitric * r.citricM * p.flowALpm;  // mol/min de NaHCO3 necesarios.
+  const float baseIn = r.bicarbonateM * p.flowBLpm;                     // mol/min de NaHCO3 que entran.
   p.stoichRatio = acidEq > 0.0f ? baseIn / acidEq : NAN;
 
   const float mean = 0.5f * p.totalFlowLpm;
@@ -58,7 +60,7 @@ ProcessPlan ProcessCalculator::plan(const Recipe& r, const PumpFlows& flows,
 
 RecipeError ProcessCalculator::validate(const Recipe& r, const PumpFlows& flows,
                                         float reactorVolumeL) {
-  // Primero los campos de la receta: PumpNotCalibrated implica que la receta en sí es válida.
+  // Primero se validan los campos de la receta.
   if (r.durationS == 0 || r.durationS > kMaxRunDurationS) return RecipeError::InvalidDuration;
   if (!(r.citricM >= 0.0f) || !(r.bicarbonateM >= 0.0f) || !std::isfinite(r.citricM) ||
       !std::isfinite(r.bicarbonateM))

@@ -1,5 +1,5 @@
 #pragma once
-// Dobles de prueba de las interfaces del dominio (solo para env:native).
+// Dobles de prueba de las interfaces del dominio.
 #include <cstddef>
 
 #include "core/Commands.h"
@@ -29,7 +29,7 @@ private:
   size_t count_ = 0;
 };
 
-// Bomba de velocidad fija: caudal `rated` cuando está encendida.
+// Bomba con caudal `rated` cuando está encendida.
 class FakePump : public PumpActuator {
 public:
   explicit FakePump(float ratedLpm = 0.25f) : rated(ratedLpm) {}
@@ -40,7 +40,7 @@ public:
   float ratedFlowLpm() const override { return rated; }
   float dispensedLiters() const override { return liters_; }
   void resetTotal() override { liters_ = 0.0f; }
-  // Simula el paso del tiempo con el caudal actual.
+  // Simula el paso del tiempo.
   void advance(float minutes) { liters_ += flowLpm() * minutes; }
   float rated;
   float liters_ = 0.0f;
@@ -77,7 +77,7 @@ public:
   bool ok = true;
 };
 
-// Sonda de pH: `ok` = lectura válida, `cal` = tiene calibración.
+// Sonda de pH: `ok` indica lectura válida y `cal` calibración.
 class FakePh : public PhProbe {
 public:
   bool begin() override { return true; }

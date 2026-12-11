@@ -1,9 +1,5 @@
 #pragma once
-// Sonda de pH (módulo PH-4502C) leída por el ADC interno en GPIO34 a través de un divisor:
-//   promedio de N lecturas -> × factor del divisor (voltaje del módulo) -> mediana (picos por
-//   burbujas) -> PhCalibration -> compensación de temperatura con el DHT11 (25 °C sin lectura).
-// El ADC interno es menos preciso que un ADS1115 (~±0.1–0.2 pH); el capacitor de 100 nF de GPIO34
-// a GND (en PARALELO) filtra el ruido rápido.
+// Sonda de pH analógica: lee el voltaje del módulo, lo filtra y lo convierte a pH.
 #include <cmath>
 
 #include "devices/CalibratedPhProbe.h"
@@ -24,7 +20,7 @@ public:
   void update(uint32_t nowMs) override {
     now_ = nowMs;
     const float pinV = adc_.readVolts();
-    // Pin en ~0 V: módulo sin alimentación, Po desconectado o capacitor en serie.
+    // Un voltaje cercano a 0 indica que no hay señal.
     if (pinV < kMinPinVolts) return;
     filter_.push(pinV * factor_);
     volts_ = filter_.median();

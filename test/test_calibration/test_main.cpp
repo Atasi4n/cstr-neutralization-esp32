@@ -1,4 +1,4 @@
-// Pruebas de PumpCalibration (simple), PhCalibration y utilidades (MedianFilter, PeriodicTimer).
+// Pruebas de las calibraciones y las utilidades.
 #include <unity.h>
 
 #include <cmath>
@@ -12,7 +12,7 @@
 void setUp() {}
 void tearDown() {}
 
-// ── Bombas (calibración simple: mL en N segundos) ────────────
+// ── Bombas ───────────────────────────────────────────────────
 void test_pump_collected_volume() {
   TEST_ASSERT_FLOAT_WITHIN(1e-5f, 0.25f, PumpCalibration::lpmFromCollected(250.0f, 60.0f));
   TEST_ASSERT_FLOAT_WITHIN(1e-5f, 0.5f, PumpCalibration::lpmFromCollected(250.0f, 30.0f));

@@ -1,10 +1,6 @@
 #pragma once
-// Composición del sistema: crea todos los objetos UNA vez (estáticos) e inyecta
-// dependencias por constructor. Cambiar de modelo de sensor/actuador = cambiar una línea aquí.
-// También aplica los comandos de configuración (calibraciones) en el loop principal.
-//
-// Montaje real (2026-12-09): relés todo/nada para bombas A/B, agitador y válvula; pH por el ADC
-// interno (GPIO34); DHT11. Sin botones físicos, sin detección de 12 V y sin CO2.
+// Composición del sistema: crea todos los objetos, los conecta entre sí y
+// ejecuta el ciclo principal.
 #include <Arduino.h>
 #include <LittleFS.h>
 
@@ -43,7 +39,7 @@ public:
   void begin();
   void update();
 
-  // ConfigHandler: corre dentro de controller_.update() (loop principal, solo en Idle).
+  // Aplica los comandos de configuración, como las calibraciones.
   bool applyConfig(const Command& cmd) override;
 
 private:
@@ -53,7 +49,7 @@ private:
   void serviceConsole();
   void printStatus();
   void printHelp();
-  void broadcastCalibration(int32_t clientId = -1);  // -1 = todos
+  void broadcastCalibration(int32_t clientId = -1);  // clientId -1 envía a todos.
   Sample buildSample(uint32_t nowMs) const;
   void loadSettings();
   void publishSnapshot();
@@ -116,13 +112,13 @@ private:
   PeriodicTimer calTimer_{2000};
 
   uint32_t lastRunId_ = 0;
-  uint32_t runNumber_ = 0;  // número del CSV de la corrida actual (persistente en NVS)
+  uint32_t runNumber_ = 0;  // Número del CSV de la corrida actual.
   Recipe lastRecipe_{};
   State lastState_ = State::Idle;
   bool wasLogging_ = false;
   bool pumpSaved_[kPumpCount] = {};
   bool phSaved_ = false;
-  bool calDirty_ = true;  // publicar el mensaje "cal" cuanto antes
+  bool calDirty_ = true;  // Hay que publicar el mensaje "cal".
   bool fsOk_ = false;
 
   static constexpr size_t kJsonBufSize = 2048;

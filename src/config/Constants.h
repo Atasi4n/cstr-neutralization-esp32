@@ -1,11 +1,11 @@
 #pragma once
-// Constantes del proceso y del firmware. Sin dependencias de Arduino.
+// Constantes del proceso y del firmware.
 #include <cstdint>
 
 namespace constants {
 
 // ── Reactor ──────────────────────────────────────────────────
-constexpr float kReactorVolumeL = 2.5f;  // volumen útil (nivel fijado con la llave de paso)
+constexpr float kReactorVolumeL = 2.5f;  // Volumen útil.
 
 // ── Química ──────────────────────────────────────────────────
 // C6H8O7 + 3 NaHCO3 -> Na3C6H5O7 + 3 H2O + 3 CO2
@@ -15,21 +15,20 @@ constexpr float kMolarMassCitricMonohydrate = 210.14f;
 constexpr float kMolarMassBicarbonate = 84.01f;
 
 // ── Operación ────────────────────────────────────────────────
-constexpr uint32_t kStoppedTailMs = 120000;       // seguir registrando tras Stop/Falla
-constexpr uint32_t kSensorStaleMs = 10000;        // pH sin lectura válida > N ms = falla
-constexpr float kEffluentFaultFraction = 0.9f;    // efluente >= 90 % del botellón = falla
+constexpr uint32_t kStoppedTailMs = 120000;       // Registro posterior a Stop o Falla.
+constexpr uint32_t kSensorStaleMs = 10000;        // Tiempo sin pH válido que genera falla.
+constexpr float kEffluentFaultFraction = 0.9f;    // Fracción del botellón que genera falla.
 constexpr uint32_t kMaxRunDurationS = 24UL * 3600UL;
-constexpr uint32_t kMaxCalibrationS = 600;        // corrida de calibración de bomba
-// Prueba de componentes: si nadie toca un relé en este tiempo, se apaga todo (panel cerrado, etc.).
+constexpr uint32_t kMaxCalibrationS = 600;        // Duración máxima al calibrar una bomba.
+// Apagado automático de la prueba de componentes.
 constexpr uint32_t kManualTimeoutMs = 10UL * 60UL * 1000UL;
-// Diferencia de caudal entre bombas A y B a partir de la cual el panel avisa.
-constexpr float kFlowImbalanceWarn = 0.05f;       // 5 %
+// Diferencia de caudal entre bombas a partir de la cual el panel avisa.
+constexpr float kFlowImbalanceWarn = 0.05f;
 
 // ── Hardware ─────────────────────────────────────────────────
-// Divisor Po -> 10 kΩ -> GPIO34 -> 10 kΩ -> GND: V_módulo = V_pin · 2.
-// La calibración con buffers absorbe el error de las resistencias.
+// Factor del divisor de tensión del sensor de pH.
 constexpr float kPhDividerFactor = 2.0f;
-constexpr uint8_t kPhAdcSamples = 32;  // lecturas promediadas por actualización (~0.5 ms)
+constexpr uint8_t kPhAdcSamples = 32;  // Lecturas promediadas por actualización.
 
 // ── Tiempos del superloop ────────────────────────────────────
 constexpr uint32_t kControlPeriodMs = 10;

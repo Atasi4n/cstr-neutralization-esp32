@@ -1,8 +1,5 @@
-// Servidor de prueba del panel web SIN ESP32 (Node >= 18, sin dependencias).
-//   node tools/panel-mock.mjs [puerto]      ->  http://localhost:8080
-// Sirve data/ (incluidos los .gz, como el ESP32), imita la API REST del firmware y emite por /ws
-// los mismos mensajes JSON (status cada 1 s, cal cada 2 s, history al conectar) con un modelo
-// CSTR simplificado. Solo para desarrollo: el comportamiento real es el de src/.
+// Servidor que imita al ESP32 para probar el panel web en la PC.
+// Uso: node tools/panel-mock.mjs [puerto]
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -15,7 +12,6 @@ const V = 2.5;
 const SPEEDUP = 10; // el tiempo del modelo corre 10x para ver cambios rápido
 
 // ── Estado simulado ──────────────────────────────────────────
-// Montaje real: bombas de velocidad fija por relé (caudal medido a mano), sin CO2, sin 12 V.
 let recipe = { durationS: 1800, citricM: 0.05, bicarbonateM: 0.15, bottleCapacityL: 19 };
 let state = 'idle', runId = 0, runNumber = 0, pumpedMs = 0, reject = 'ok', recipeError = 'ok', endedAt = 0;
 let a = 0, b = 0;
@@ -23,13 +19,13 @@ const history = [];
 const runs = []; // {name, rows}
 const boot = Date.now();
 const sim = { phDead: false, buffer: null };
-let testMode = false; // modo prueba: el pH no bloquea
+let testMode = false; // El pH no bloquea.
 
-// Calibraciones: caudal fijo de cada bomba (0.25 L/min por defecto, como el firmware simulado).
+// Caudal de cada bomba.
 const pumps = { A: { lpm: 0.25, saved: false }, B: { lpm: 0.25, saved: false } };
 const phCal = { valid: false, saved: false, slope: -0.18, offset: 3.76, tcal: 25, points: [] };
 let calRun = null; // {pump, seconds, endsAt}
-// Prueba de componentes (estado 'manual'): relés encendidos a mano.
+// Prueba de componentes.
 const relays = { a: false, b: false, stirrer: false, valve: false };
 let manualLast = 0;
 const MANUAL_TIMEOUT_MS = 10 * 60 * 1000;
@@ -113,7 +109,7 @@ function command(c, args = {}) {
   }
 }
 
-// Comandos de configuración (solo en Idle), como ReactorApp::applyConfig.
+// Comandos de configuración, solo en espera.
 function config(fn) {
   reject = 'ok';
   if (state !== 'idle') { reject = 'no permitido en este estado'; return; }
@@ -136,14 +132,14 @@ const flowA = () => (on() || (state === 'calibrating' && calRun.pump === 'A') ||
 const flowB = () => (on() || (state === 'calibrating' && calRun.pump === 'B') || (state === 'manual' && relays.b) ? pumps.B.lpm : 0);
 
 function step(dtMs) {
-  const dt = (dtMs * SPEEDUP) / 60000; // min de modelo
+  const dt = (dtMs * SPEEDUP) / 60000; // Minutos del modelo.
   if (state === 'calibrating' && Date.now() >= calRun.endsAt) { state = 'idle'; calRun = null; }
   if (state === 'manual' && Date.now() - manualLast >= MANUAL_TIMEOUT_MS) { state = 'idle'; allRelaysOff(); }
   const f = faults();
   if (f.length && ['running', 'paused', 'stopped'].includes(state)) {
     latched = f; state = 'fault'; endedAt = Date.now();
   }
-  // Solo entra líquido al reactor con la válvula abierta (running).
+  // Solo entra líquido con la válvula abierta.
   const feeding = on() || (state === 'manual' && relays.valve);
   const qa = feeding && (on() || relays.a) ? pumps.A.lpm : 0;
   const qb = feeding && (on() || relays.b) ? pumps.B.lpm : 0;
@@ -203,7 +199,7 @@ function calMsg() {
   };
 }
 
-// ── WebSocket mínimo (solo servidor -> cliente, frames de texto) ──
+// ── WebSocket mínimo ──
 const clients = new Set();
 function wsFrame(str) {
   const p = Buffer.from(str);
@@ -280,7 +276,7 @@ const server = createServer(async (req, res) => {
     return res.end(csv(r.rows));
   }
 
-  // Archivos estáticos (con .gz como el ESP32)
+  // Archivos estáticos.
   const file = normalize(join(DATA, p === '/' ? 'index.html' : p));
   if (!file.startsWith(DATA)) { res.writeHead(403); return res.end(); }
   for (const [path, gz] of [[file, false], [file + '.gz', true]]) {

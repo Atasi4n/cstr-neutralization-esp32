@@ -1,3 +1,5 @@
+// Serialización de los mensajes del panel.
+
 #include "comm/PanelJson.h"
 
 #include <cstring>

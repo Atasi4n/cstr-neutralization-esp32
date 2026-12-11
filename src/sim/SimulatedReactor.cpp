@@ -1,3 +1,5 @@
+// Balance de masa, pH y temperatura del reactor simulado.
+
 #include "sim/SimulatedReactor.h"
 
 #include <cmath>
@@ -12,7 +14,7 @@ SimulatedReactor::SimulatedReactor(const PumpActuator& pumpA, const PumpActuator
 namespace {
 constexpr float kKelvin = 273.15f;
 
-// Voltaje del módulo ideal: Nernst ∝ T, isopotencial en pH 7.
+// Voltaje del módulo ideal.
 float moduleVolts(float ph, float tempC) {
   const float slope = SimulatedReactor::kModuleSlopeVPerPh * (tempC + kKelvin) / (25.0f + kKelvin);
   return SimulatedReactor::kModuleVoltsAtPh7 + slope * (ph - 7.0f);
@@ -21,7 +23,7 @@ float moduleVolts(float ph, float tempC) {
 
 PhCalibration SimulatedReactor::idealCalibration() {
   PhCalibration c;
-  // V = m·pH + c  con m = −0.18, V(7) = 2.5  ->  c = 2.5 + 0.18·7
+  // V = m·pH + c, con m = −0.18 y 2.5 V en pH 7.
   c.set(kModuleSlopeVPerPh, kModuleVoltsAtPh7 - kModuleSlopeVPerPh * 7.0f, 25.0f);
   return c;
 }
@@ -55,8 +57,8 @@ void SimulatedReactor::reset() {
 }
 
 float SimulatedReactor::noise(float amplitude) {
-  rng_ = rng_ * 1664525u + 1013904223u;  // LCG
-  const float u = static_cast<float>(rng_ >> 8) / static_cast<float>(1u << 24);  // [0,1)
+  rng_ = rng_ * 1664525u + 1013904223u;  // Generador congruencial lineal.
+  const float u = static_cast<float>(rng_ >> 8) / static_cast<float>(1u << 24);  // Entre 0 y 1.
   return (2.0f * u - 1.0f) * amplitude;
 }
 
@@ -64,7 +66,7 @@ float SimulatedReactor::computePh() const {
   const float e = 3.0f * a_ - b_;
   const float model = e >= 0.0f ? 6.3f - 3.9f * std::tanh(e / 0.01f)
                                 : 6.3f + 1.9f * std::tanh(-e / 0.01f);
-  // Casi agua destilada: ~5.8 (CO2 del aire), mezcla suave hacia el modelo.
+  // Casi agua destilada.
   float w = (a_ + b_) / 0.005f;
   if (w > 1.0f) w = 1.0f;
   return 5.8f * (1.0f - w) + model * w;
@@ -79,13 +81,13 @@ void SimulatedReactor::update(uint32_t nowMs) {
   float dtMin = static_cast<float>(nowMs - lastMs_) / 60000.0f;
   lastMs_ = nowMs;
   if (dtMin <= 0.0f) return;
-  if (dtMin > 0.05f) dtMin = 0.05f;  // estabilidad numérica si el loop se trabó
+  if (dtMin > 0.05f) dtMin = 0.05f;  // Limita el paso por estabilidad numérica.
 
   const float V = p_.reactorVolumeL;
   const bool feeding = valve_.isOpen();
   const float qA = feeding ? pumpA_.flowLpm() : 0.0f;
   const float qB = feeding ? pumpB_.flowLpm() : 0.0f;
-  const float q = qA + qB;  // la llave de paso deja salir lo que entra (nivel constante)
+  const float q = qA + qB;  // Sale lo mismo que entra: nivel constante.
 
   a_ += (qA * p_.feedCitricM - q * a_) / V * dtMin;
   b_ += (qB * p_.feedBicarbonateM - q * b_) / V * dtMin;
@@ -95,7 +97,7 @@ void SimulatedReactor::update(uint32_t nowMs) {
   const float probePh = std::isfinite(buffer) ? buffer : phTrue_;
   voltsRead_ = moduleVolts(probePh + noise(0.01f), tReactor_);
 
-  // Efecto térmico mínimo (~−0.2 °C en estado estable).
+  // Efecto térmico de la reacción.
   const float target = p_.ambientC - 0.2f * (q > 0.0f ? 1.0f : 0.0f);
   tReactor_ += (target - tReactor_) * (dtMin / 3.0f);
 }

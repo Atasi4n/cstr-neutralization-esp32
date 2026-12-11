@@ -1,10 +1,12 @@
+// Ajuste lineal y conversión de voltaje a pH.
+
 #include "devices/PhCalibration.h"
 
 #include <cmath>
 
 namespace {
 constexpr float kKelvin = 273.15f;
-constexpr float kMinSlopeVPerPh = 0.005f;  // pendiente absurda = sonda muerta / mal cableada
+constexpr float kMinSlopeVPerPh = 0.005f;  // Una pendiente menor indica una sonda defectuosa.
 }  // namespace
 
 bool PhCalibration::fit(const PhPoint* points, size_t n, float calTempC) {
