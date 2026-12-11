@@ -17,7 +17,7 @@ compilado con **PlatformIO en VS Code**. Diseño **orientado a objetos**.
 - **Agitador** (motor) por relé, todo/nada.
 - **Salida de líquido**: **válvula solenoide** por relé que el firmware abre **solo en `Running`**, en serie con
   una **llave de paso manual** que fija el caudal (no hay rebose ni tercera bomba). Cae a un **botellón
-  abierto** (≥ 19 L). Válvula actual: ARD-317 (ver §1.1).
+  abierto** (≥ 19 L). Válvula: ARD-317 (ver §1.1).
 - **Sensores**: pH (módulo PH-4502C por el **ADC interno**, GPIO34) y temperatura con un **DHT11** (mide aire).
   **No hay** flotador de nivel, detección de 12 V, sensor de CO₂ ni botones físicos.
 - **Panel de control** web servido por el ESP32 (Access Point): gráfico de **pH vs tiempo**, temperatura,
@@ -31,11 +31,11 @@ compilado con **PlatformIO en VS Code**. Diseño **orientado a objetos**.
 | Elemento | Modelo / decisión | Notas |
 |---|---|---|
 | Placa | **ESP32 DevKit V1** (30 pines, ESP32-WROOM) | Entradas de 3.3 V |
-| Relés | **Módulos de relé individuales de 5 V** (Bestep), 4 canales en total | Activos en **bajo** (`kRelayActiveLow`, confirmar). Con 3.3 V en IN verificar que suelten |
+| Relés | **Módulos de relé individuales de 5 V** (Bestep), 4 canales en total | Activos en **bajo** (`kRelayActiveLow`), manejados en open-drain |
 | pH | **Kit Hilitand PH0-14 = módulo PH-4502C** + electrodo BNC (reemplaza al MTLAB SB26) | 5 V, pines `To Do Po G G V+`, ~2.5 V a pH 7, la salida **sube al bajar el pH** (~0.18 V/pH): ~3.3 V a pH 2.4, ~3.8 V a pH 0. `To` mide la placa, no el líquido |
-| Lectura de pH | **ADC interno, GPIO34** con divisor **10k/10k** (`kPhDividerFactor = 2`) + **100 nF de GPIO34 a GND (en paralelo)** | Decisión del armador. Precisión ~±0.1–0.2 pH. Un capacitor **en serie** bloquearía la señal (0 V) |
+| Lectura de pH | **ADC interno, GPIO34** con divisor **10k/10k** (`kPhDividerFactor = 2`) + **100 nF de GPIO34 a GND (en paralelo)** | Precisión ~±0.1–0.2 pH. Un capacitor **en serie** bloquearía la señal (0 V) |
 | Temperatura | **DHT11** (GPIO18), un solo punto (rol `Reactor`), ±2 °C | Mide aire, no es sumergible. Módulo a 3.3 V |
-| Válvula de salida | **ARD-317** (NC, 12 V, 300 mA, 1/2") **por ahora** | Pide ≥ 0.02 MPa (servoasistida); el reactor da ~0.001 MPa. Si no abre al probar con agua → **llaves de paso manuales** y el relé queda sin uso |
+| Válvula de salida | **ARD-317** (NC, 12 V, 300 mA, 1/2") | En serie con la llave de paso manual |
 | Bombas A y B | 12 V, velocidad fija | Caudal medido a mano |
 | Agitador | Motor de 12 V | Todo/nada |
 
@@ -54,7 +54,7 @@ Con caudales iguales, la neutralización exacta exige **[NaHCO₃] = 3 × [ácid
 `(C_bic·Q_B) / (3·C_cit·Q_A)` (1 = equivalencia) y avisa si Q_A y Q_B difieren más de 5 %. Para compensar,
 ajustar las concentraciones.
 
-Concentraciones propuestas (a confirmar):
+Concentraciones de las alimentaciones:
 
 | Alimentación | Concentración | Masa por litro |
 |---|---|---|
@@ -127,10 +127,10 @@ encendida, `ratedFlowLpm`, `dispensedLiters`), `ValveActuator`, `SwitchActuator`
   de 9 → `PhCalibration` de 2–3 puntos (buffers 4/7/10) → compensación de Nernst con el DHT11 (25 °C sin
   lectura). Pin < 0.05 V = sin lectura (módulo sin alimentar o capacitor en serie).
 - **`Dht11Sensor`**: sin bloquear: baja la línea, un `esp_timer` la suelta a los 20 ms, una ISR guarda los
-  flancos de bajada y un `update()` posterior decodifica (`util/Dht11Decoder.h`, probado en native). Cada 2 s.
+  flancos de bajada y un `update()` posterior decodifica (`util/Dht11Decoder.h`). Cada 2 s.
 - **`RelayValve`** / **`Stirrer`**: un relé cada uno sobre `DigitalOut` (polaridad `kRelayActiveLow`).
 - **`DigitalOut`**: con relés activos en bajo usa **open-drain** (apagado = pin suelto). En push-pull, el 3.3 V
-  no soltaba los módulos de 5 V: quedaban activados desde el arranque (visto en el montaje, 2026-12-09).
+  no alcanza para soltar los módulos de 5 V.
 - **`ProcessCalculator`**: τ, efluente, consumo y gramos por reactivo, **relación estequiométrica** y
   **desbalance de caudales**; validación (campos → bombas calibradas → botellón).
 - **`SafetyMonitor`**: `FaultFlags`: sonda de pH sin calibración (`PhNotCalibrated`, inmediata); pH calibrado
@@ -209,7 +209,7 @@ de la calibración de cada bomba. Se puede guardar antes de calibrar las bombas;
 
 ---
 
-## 8. Mapa de pines (montaje real, `src/config/Pins.h`)
+## 8. Mapa de pines (`src/config/Pins.h`)
 
 | Función | GPIO |
 |---|---|
@@ -220,7 +220,7 @@ de la calibración de cada bomba. Se puede guardar antes de calibrar las bombas;
 | pH (Po por divisor 10k/10k, ADC1) | 34 |
 | DHT11 (DATA) | 18 |
 
-Libres: 25, 26, 27, 32, 33, 35, 36, 39, 4, 13, 14, 16, 17.
+El entorno `esp32dev-diagram` (`-DCSTR_PINOUT_DIAGRAM`) pone los relés 1–4 en GPIO25/26/27/14.
 
 ---
 
@@ -230,7 +230,7 @@ Libres: 25, 26, 27, 32, 33, 35, 36, 39, 4, 13, 14, 16, 17.
 cstr-neutralization-esp32/
 ├── CLAUDE.md, README.md
 ├── docs/         instalacion, interfaz-electronica, especificacion-componentes,
-│                 pendientes-implementacion, operacion-y-calibracion, problemas-diagrama-electrico
+│                 operacion-y-calibracion, arquitectura
 ├── platformio.ini
 ├── src/
 │   ├── main.cpp, ReactorApp.h/.cpp
@@ -251,31 +251,19 @@ cstr-neutralization-esp32/
 
 Entornos PlatformIO:
 - `esp32dev`: firmware real. Plataforma **pioarduino** (Arduino core 3.x), LittleFS, C++17, `huge_app.csv`.
+- `esp32dev-diagram`: igual + `-DCSTR_PINOUT_DIAGRAM` (pinout alternativo de relés).
 - `sim`: igual + `-DSIMULATION`.
 - `native`: pruebas Unity en la PC (en Windows requiere gcc de MSYS2/MinGW-w64 en el PATH).
 
 Librerías: ArduinoJson 7, ESP32Async/AsyncTCP, ESP32Async/ESPAsyncWebServer. Versiones fijadas en
-`platformio.ini`. **Ojo:** compilar con PlatformIO puede sobrescribir `.gitignore`; restaurarlo con git.
+`platformio.ini`.
 
 Comandos: `pio run`, `pio run -t upload`, `pio device monitor`, `pio run -t uploadfs` (sube `data/`),
 `pio test -e native`, `node tools/panel-mock.mjs` (panel en http://localhost:8080).
 
 ---
 
-## 10. Decisiones pendientes
-
-1. **Válvula**: confirmar con agua si la ARD-317 abre; si no, llaves de paso manuales.
-2. **Concentraciones** definitivas de las alimentaciones (y su ajuste si Q_A ≠ Q_B).
-3. **Nivel de disparo** de los relés (`kRelayActiveLow`) y que suelten con 3.3 V.
-4. Correcciones de cableado del diagrama (ver `docs/problemas-diagrama-electrico.md`): diodos flyback,
-   +12 V solo por el relé, tierra del módulo de pH, capacitor en paralelo.
-
----
-
-## 11. Estado de la implementación
-
-`esp32dev` y `sim` compilan; **69 pruebas** pasan en `env:native`; el panel está probado contra
-`tools/panel-mock.mjs`. **Nada probado aún en un ESP32 real.**
+## 10. Implementación
 
 ### Decisiones de implementación
 
@@ -309,11 +297,3 @@ guardar), `POST /api/cmd/{start,pause,reset}`, `POST /api/cmd/testmode {on}`,
 `POST /api/cal/pump/run {pump, seconds}`, `POST /api/cal/pump/save {pump, seconds, ml}`,
 `POST /api/cal/pump/clear {pump}`, `POST /api/cal/ph/{capture,save,clear}`,
 solo simulación: `POST /api/sim/fault {fault: "phDead"}`, `POST /api/sim/buffer`.
-
-### Pendiente
-
-- [ ] Probar `env:sim` en un ESP32 (solo USB): Wi-Fi, panel, cola, CSV, calibraciones y NVS.
-- [ ] Probar con hardware: relés (sin carga primero), lectura de pH por GPIO34 con buffers 4/7/10, DHT11 con
-      Wi-Fi activo, válvula ARD-317 con agua, calibración de bombas con probeta, ajuste de la llave de paso.
-- [ ] Ajustar `kPhAdcSamples` / mediana si el pH sale ruidoso.
-- [ ] Ajustar el modelo de `SimulatedReactor` con datos de una corrida real.

@@ -9,9 +9,7 @@ calibrar las bombas y el pH, y descargar los datos de cada corrida.
 C₆H₈O₇ + 3 NaHCO₃ → Na₃C₆H₅O₇ + 3 H₂O + 3 CO₂
 ```
 
-> **Estado:** el firmware está adaptado al **montaje real** (relés individuales, pH por el ADC interno,
-> DHT11), compila y las 69 pruebas de la lógica pasan. El panel está probado contra un servidor simulado.
-> **Todavía no se probó en un ESP32 real** (ver [docs/pendientes-implementacion.md](docs/pendientes-implementacion.md)).
+> **Estado:** proyecto terminado, probado en el montaje real y presentado.
 
 ---
 
@@ -42,11 +40,11 @@ C₆H₈O₇ + 3 NaHCO₃ → Na₃C₆H₅O₇ + 3 H₂O + 3 CO₂
 | Elemento | Elegido | Notas |
 |---|---|---|
 | Microcontrolador | ESP32 DevKit V1 (30 pines, ESP32-WROOM) | E/S de 3.3 V |
-| Relés | 4 módulos individuales de 5 V (bombas A/B, agitador, válvula) | Activos en bajo (confirmar) |
+| Relés | 4 módulos individuales de 5 V (bombas A/B, agitador, válvula) | Activos en bajo |
 | Sensor de pH | Kit Hilitand PH0-14 (módulo PH-4502C) + electrodo BNC | Po → divisor 10k/10k → GPIO34 (ADC interno) |
 | Temperatura | DHT11 | Mide aire (no es sumergible); módulo a 3.3 V |
 | Bombas | 12 V, velocidad fija | Caudal medido a mano desde el panel |
-| Salida de líquido | Válvula solenoide ARD-317 por relé + llave de paso manual | Puede no abrir sin presión: probar con agua |
+| Salida de líquido | Válvula solenoide ARD-317 por relé + llave de paso manual | Abierta solo en marcha |
 
 Conexionado completo: [docs/interfaz-electronica.md](docs/interfaz-electronica.md).
 
@@ -98,7 +96,7 @@ src/
 data/       index.html, app.js, chart.umd.min.js.gz   (→ LittleFS)
 test/       test_state_machine, test_calculator, test_calibration, test_panel_sim, test_dht11, fakes/
 tools/      panel-mock.mjs   (servidor Node que imita al ESP32)
-docs/       documentación de instalación, conexionado, componentes y pendientes
+docs/       documentación de arquitectura, instalación, conexionado, componentes y operación
 ```
 
 ## Arquitectura en una línea
@@ -107,19 +105,17 @@ docs/       documentación de instalación, conexionado, componentes y pendiente
 `ReactorController` es el **único** objeto que mueve actuadores. El panel web solo empuja comandos a una
 cola de FreeRTOS. El ciclo principal es un superloop cooperativo, sin `delay()`.
 
-Las reglas de diseño y las decisiones están en [CLAUDE.md](CLAUDE.md).
+La explicación por capas está en [docs/arquitectura.md](docs/arquitectura.md).
 
 ## Documentación
 
 | Documento | Contenido |
 |---|---|
-| [docs/instalacion.md](docs/instalacion.md) | Herramientas, compilación, carga, pruebas, panel simulado, problemas comunes |
+| [docs/arquitectura.md](docs/arquitectura.md) | Capas del firmware y qué hace cada clase |
+| [docs/instalacion.md](docs/instalacion.md) | Herramientas, compilación, carga, pruebas y panel simulado |
 | [docs/interfaz-electronica.md](docs/interfaz-electronica.md) | Alimentación, pines, esquemas por bloque, relés, pH, lista de materiales, verificación |
-| [docs/especificacion-componentes.md](docs/especificacion-componentes.md) | Qué falta definir de cada componente, cómo averiguarlo y criterios de elección |
-| [docs/pendientes-implementacion.md](docs/pendientes-implementacion.md) | Cambios de código y decisiones que faltan, con su ubicación en el código |
+| [docs/especificacion-componentes.md](docs/especificacion-componentes.md) | Características de cada componente |
 | [docs/operacion-y-calibracion.md](docs/operacion-y-calibracion.md) | Uso del panel, calibraciones, procedimiento de una corrida, fallas |
-| [docs/problemas-diagrama-electrico.md](docs/problemas-diagrama-electrico.md) | Revisión del diagrama eléctrico: problemas y soluciones |
-| [CLAUDE.md](CLAUDE.md) | Especificación completa: montaje, química, hidráulica, arquitectura, API del panel |
 
 ## Licencia
 

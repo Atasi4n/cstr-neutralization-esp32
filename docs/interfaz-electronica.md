@@ -1,9 +1,8 @@
-# Interfaz electrónica (montaje real)
+# Interfaz electrónica
 
-Conexionado del montaje que está armado (2026-12-09): **ESP32 DevKit V1 de 30 pines**, **cuatro módulos de
-relé individuales de 5 V**, módulo de pH **PH-4502C** leído por el **ADC interno** y un **DHT11**. Los pines
-salen de [`src/config/Pins.h`](../src/config/Pins.h). La revisión del diagrama del armador, con los problemas
-que quedan por corregir, está en [problemas-diagrama-electrico.md](problemas-diagrama-electrico.md).
+Conexionado del montaje: **ESP32 DevKit V1 de 30 pines**, **cuatro módulos de relé individuales de 5 V**,
+módulo de pH **PH-4502C** leído por el **ADC interno** y un **DHT11**. Los pines salen de
+[`src/config/Pins.h`](../src/config/Pins.h).
 
 **No hay** en este montaje: interruptor general, detección de los 12 V, botones físicos, flotador, sensor de
 CO₂, bomba de aire, ADS1115, MOSFET ni PWM en el ESP32.
@@ -51,9 +50,8 @@ conectar las dos fuentes. Si la placa no lo tiene, desconectar VIN mientras se p
 
 ## 3. Mapa de pines
 
-Este documento describe el pinout del montaje original. Hay un entorno alternativo para el diagrama
-eléctrico: IN1–IN4 en GPIO25/26/27/14. Selecciona `esp32dev-diagram` solo cuando ese sea el cableado
-físico. La consola serie informa qué mapa quedó compilado; no mezcles pines de ambos mapas.
+La tabla muestra el pinout por defecto. El entorno `esp32dev-diagram` usa GPIO25/26/27/14 para IN1–IN4.
+La consola serie informa qué pinout quedó compilado.
 
 | GPIO | Función | Conexión | Notas |
 |---|---|---|---|
@@ -64,7 +62,7 @@ físico. La consola serie informa qué mapa quedó compilado; no mezcles pines d
 | 34 | pH (ADC1, solo entrada) | Punto medio del divisor 10k/10k desde `Po` | 100 nF de GPIO34 a GND |
 | 18 | DHT11 (DATA) | DATA del DHT11 | Open-drain; pull-up a 3.3 V |
 
-Libres: 4, 13, 14, 16, 17, 25, 26, 27, 32, 33, 35, 36, 39. No usar para salidas 0, 2, 5, 12 y 15
+No usar para salidas 0, 2, 5, 12 y 15
 (strapping) ni 6–11 (flash). 34–39 son solo entradas.
 
 ---
@@ -122,8 +120,7 @@ Libres: 4, 13, 14, 16, 17, 25, 26, 27, 32, 33, 35, 36, 39. No usar para salidas 
  NC: sin conectar
 ```
 
-- **Cada carga recibe el + solo a través de su relé.** Comprobar con el multímetro, sin tensión, que con el
-  relé en reposo no hay continuidad entre +12 V y el + de ninguna carga.
+- **Cada carga recibe el + solo a través de su relé.**
 - Usar el contacto **NO**: sin señal, la carga queda apagada.
 - **Un diodo flyback en los bornes de cada carga** (bombas, agitador y la bobina de la válvula). El diodo del
   módulo de relé protege solo su propia bobina.
@@ -132,83 +129,30 @@ Libres: 4, 13, 14, 16, 17, 25, 26, 27, 32, 33, 35, 36, 39. No usar para salidas 
 
 ## 5. Módulos de relé
 
-### 5.1 Nivel de disparo
+Los módulos son **activos en bajo** (`kRelayActiveLow = true` en `Pins.h`): IN en bajo enciende el relé. Al
+arrancar, todos quedan sueltos.
 
-El firmware asume relés **activos en bajo** (`kRelayActiveLow = true` en `Pins.h`): IN en bajo = relé
-encendido, IN en alto = apagado. Al arrancar pone todos en alto (sueltos).
-
-Prueba de banco, con el módulo alimentado a 5 V y **sin cargas**:
-
-1. IN sin conectar: el relé no debe sonar y su LED debe estar apagado.
-2. IN a GND: si el relé se activa, es **activo en bajo** (lo que espera el firmware).
-3. IN a 3.3 V: si el relé se activa, es activo en alto → poner `kRelayActiveLow = false`.
-
-### 5.2 Señal de 3.3 V con módulos de 5 V (salida open-drain)
-
-Con el módulo alimentado a 5 V, poner la entrada en alto a 3.3 V **no alcanza para soltar** muchos módulos
-activos en bajo: por el optoacoplador (o el transistor PNP) sigue circulando corriente y el relé queda
-**activado desde el arranque**. Síntoma visto en el montaje (2026-12-09): LED de los relés encendidos desde que
-arranca el ESP32 y ningún "clack" al iniciar.
-
-**Solución en el firmware:** con `kRelayActiveLow = true`, los pines de relé son **open-drain**
-([`DigitalOut.h`](../src/hal/DigitalOut.h)): encendido = 0 V, apagado = pin suelto (sin corriente por la
-entrada). No hace falta cambiar el cableado.
-
-Si aun así algún relé no suelta: módulo con jumper `JD-VCC` (VCC de entradas a 3.3 V y JD-VCC a 5 V) o un
-transistor NPN (2N2222, BC337) por canal entre el GPIO y el IN.
-
-**Prueba para confirmar el tipo de módulo** (sin cargas, módulo a 5 V, cable IN desconectado del ESP32):
-
-| Prueba | Resultado | Significa |
-|---|---|---|
-| IN suelto (sin conectar) | Relé suelto, LED apagado | Normal: el open-drain lo deja así |
-| IN a GND | Clack, LED encendido | **Activo en bajo** (`kRelayActiveLow = true`) |
-| IN a 3.3 V | Clack, LED encendido | Activo en alto → `kRelayActiveLow = false` |
-| IN suelto y el relé sigue activado | — | El LED que se ve es el de alimentación, o el módulo es distinto: revisar la serigrafía |
-
-### 5.3 Válvula ARD-317
-
-NC, 12 V, 300 mA, 1/2". Su presión mínima de trabajo es **0.02 MPa** (~2 m de agua) y el reactor da
-~0.001 MPa: **puede no abrir** por gravedad. Probarla con agua antes de la primera corrida. Si no abre o
-gotea, se reemplaza por llaves de paso manuales (el relé 4 queda sin uso; el firmware no necesita cambios).
+Con el módulo alimentado a 5 V, una señal de 3.3 V no alcanza para soltar el relé. Por eso los pines de relé
+son **open-drain** ([`DigitalOut.h`](../src/hal/DigitalOut.h)): encendido = 0 V, apagado = pin suelto.
 
 ---
 
 ## 6. Lista de materiales
 
-| Cant. | Componente | Estado |
-|---|---|---|
-| 1 | ESP32 DevKit V1, 30 pines (ESP32-WROOM) | ✅ Montado |
-| 4 | Módulos de relé individuales de 5 V | ✅ Montados · nivel de disparo **[confirmar]** |
-| 1 | Kit pH Hilitand PH0-14 (módulo PH-4502C + electrodo BNC) | ✅ Montado |
-| 1 | DHT11 | ✅ Montado |
-| 1 | Válvula solenoide ARD-317 (NC, 12 V) | ✅ Montada · **probar con agua** |
-| 1 | Llave de paso manual | ⏳ |
-| 2 | Bombas de 12 V | ✅ |
-| 1 | Motor agitador de 12 V | ✅ |
-| 1 | Fuente 12 V ≥ 8 A + fusible 10 A | ✅ |
-| 1 | LM2596 ajustado a 5 V | ✅ |
-| 2 | Resistencias de 10 kΩ (divisor del pH) | ✅ |
-| 1 | Capacitor de 100 nF (GPIO34 a GND, **en paralelo**) | ✅ · verificar conexión |
-| 4 | Diodos 1N4007 o 1N5819 (flyback, uno por carga) | ⏳ **Falta en el diagrama** |
-| 3 | Soluciones buffer pH 4.00 / 7.00 / 10.00 | ⏳ Para calibrar |
-| 1 | Probeta graduada | ⏳ Para medir el caudal de las bombas |
-
----
-
-## 7. Verificación al energizar (en este orden)
-
-1. **Sin ESP32 ni cargas:** ajustar el LM2596 a 5.0 V.
-2. **Solo el ESP32 por USB** con el firmware `sim`: el panel abre en http://192.168.4.1.
-3. **Relés sin cargas**, firmware `esp32dev`:
-   - Al encender y al pulsar RESET de la placa, **ningún relé debe activarse**.
-   - En *Calibración → Bombas*, "Encender bomba" A y luego B: se activa solo su relé y se suelta al terminar.
-   - Inicio activa los relés de las bombas, el agitador y la válvula; Pausa suelta bombas y válvula.
-4. **pH:** en *Calibración → Sonda de pH*, el voltaje debe estar entre ~2 y ~3 V y cambiar al pasar la sonda
-   de buffer 7 a 4 (sube) o a 10 (baja). Si marca "—", revisar el capacitor (en paralelo) y la tierra `G`.
-5. **DHT11:** el panel muestra la temperatura ambiente y cambia al calentarlo con la mano.
-6. **Válvula con agua:** que abra al iniciar y cierre en pausa. Si no abre, llaves de paso manuales.
-7. **Bombas:** calibrar el caudal de cada una con probeta (ver
-   [operacion-y-calibracion.md](operacion-y-calibracion.md)).
-8. **Nivel con agua:** corrida de prueba solo con agua; ajustar la llave de paso hasta que el nivel se
-   estabilice en ~2.5 L.
+| Cant. | Componente |
+|---|---|
+| 1 | ESP32 DevKit V1, 30 pines (ESP32-WROOM) |
+| 4 | Módulos de relé individuales de 5 V |
+| 1 | Kit pH Hilitand PH0-14 (módulo PH-4502C + electrodo BNC) |
+| 1 | DHT11 |
+| 1 | Válvula solenoide ARD-317 (NC, 12 V) |
+| 1 | Llave de paso manual |
+| 2 | Bombas de 12 V |
+| 1 | Motor agitador de 12 V |
+| 1 | Fuente 12 V ≥ 8 A + fusible 10 A |
+| 1 | LM2596 ajustado a 5 V |
+| 2 | Resistencias de 10 kΩ (divisor del pH) |
+| 1 | Capacitor de 100 nF (GPIO34 a GND, **en paralelo**) |
+| 4 | Diodos 1N4007 o 1N5819 (flyback, uno por carga) |
+| 3 | Soluciones buffer pH 4.00 / 7.00 / 10.00 |
+| 1 | Probeta graduada |

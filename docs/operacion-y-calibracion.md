@@ -1,7 +1,6 @@
 # Operación y calibración
 
-Uso del panel, calibraciones y procedimiento de una corrida en el **montaje real** (bombas de velocidad fija
-por relé, pH por el ADC interno, DHT11). Para conectarte al panel, ver
+Uso del panel, calibraciones y procedimiento de una corrida. Para conectarte al panel, ver
 [instalacion.md §4](instalacion.md#4-abrir-el-panel).
 
 El panel web es el **único control**: no hay botones físicos ni interruptor general (se apaga desenchufando).
@@ -80,7 +79,7 @@ con reactivos: si la sonda falla, el reactor sigue.
 
 | Falla (panel) | Causa | Qué hacer |
 |---|---|---|
-| pH sin calibrar | La sonda no tiene calibración guardada (el voltaje sí se ve en *Calibración*) | Calibrar con buffers (§6), o usar el **modo prueba** (§2.1) |
+| pH sin calibrar | La sonda no tiene calibración guardada (el voltaje sí se ve en *Calibración*) | Calibrar con buffers (§6), o usar el **modo prueba** (§2.2) |
 | pH sin lectura | pH calibrado pero más de 10 s sin pH válido: sonda o módulo desconectados, capacitor de GPIO34 en serie o pH fuera de 0–14 | Revisar el cableado (ver [interfaz-electronica.md §4.1](interfaz-electronica.md#41-sensor-de-ph-ph-4502c--gpio34)) y recalibrar |
 | botellon lleno | El efluente llegó al 90 % de la capacidad configurada | Vaciar el botellón; Reset |
 
@@ -167,7 +166,7 @@ bombas encendidas, revisar los diodos flyback y las tierras.
 **Antes:**
 
 1. Botellón vacío (≥ 19 L) bajo la salida de líquido; llave de paso en la posición ajustada con agua
-   (ver [interfaz-electronica.md §7](interfaz-electronica.md#7-verificación-al-energizar-en-este-orden)).
+   para que el nivel quede en ~2.5 L.
 2. Reactor con **2.5 L de agua destilada** y salida de gas libre (el CO₂ se sigue generando: **nunca** cerrar
    el reactor sin salida de gas).
 3. Alimentaciones A y B preparadas en cantidad suficiente (ver la vista previa) y mangueras purgadas.
@@ -177,7 +176,7 @@ bombas encendidas, revisar los diodos flyback y las tierras.
 **Durante:**
 
 1. **Inicio:** se abre la válvula de salida y arrancan las bombas y el agitador. Se crea un CSV nuevo.
-   **No hay flotador:** vigilar el nivel, sobre todo en las primeras corridas.
+   **No hay flotador:** vigilar el nivel.
 2. El pH arranca en ~5.5–6 (agua destilada, lectura inestable) y se acerca al valor de estado estable en
    3–5 τ. En la equivalencia, pH ≈ 6.3, de color violeta.
 3. **Pausa** para intervenir (las bombas se detienen, la válvula se cierra y el cronómetro se congela).

@@ -74,7 +74,7 @@ Elige el entorno según lo que quieras hacer:
 |---|---|
 | `sim` | Sin sensores: solo el ESP32 por USB. Todo el panel funciona con el modelo simulado. |
 | `esp32dev` | Con el circuito real conectado (ver [interfaz-electronica.md](interfaz-electronica.md)). |
-| `esp32dev-diagram` | Con relés cableados a GPIO25/26/27/14, como en el diagrama eléctrico. |
+| `esp32dev-diagram` | Con el circuito real y los relés en GPIO25/26/27/14. |
 
 En VS Code usa la barra de PlatformIO (selector de entorno, ✓ Build, → Upload). Por terminal:
 
@@ -89,7 +89,6 @@ pio device monitor              # 3) ver el log (115200 baudios; salir con Ctrl+
   el firmware corre pero el panel responde *404*.
 - Para el firmware real cambia `sim` por `esp32dev`, que es el entorno por defecto.
 - Si IN1–IN4 están conectados a GPIO25/26/27/14, usa `pio run -e esp32dev-diagram -t upload`.
-  Confirma los GPIO del montaje antes de cargar el firmware.
 - Si la carga se queda en `Connecting....`, mantén pulsado **BOOT** en la placa hasta que empiece a escribir.
 
 En el monitor debería verse algo así:
@@ -124,7 +123,7 @@ en `data/index.html` y `data/app.js` sin tener que cargar nada en la placa.
 | Temperatura (DHT11) | Para quitarla: `build_flags = ... -DREACTOR_TEMPERATURE=0` en `platformio.ini` | Activada |
 | Simulación | Entorno `sim` | — |
 
-## 7. Problemas comunes
+## 7. Diagnóstico rápido
 
 | Síntoma | Causa probable | Solución |
 |---|---|---|
@@ -135,5 +134,4 @@ en `data/index.html` y `data/app.js` sin tener que cargar nada en la placa.
 | Panel: "pH sin lectura" o voltaje "—" | Po desconectado, módulo sin 5 V, capacitor de GPIO34 en serie | Ver [interfaz-electronica.md §4.1](interfaz-electronica.md#41-sensor-de-ph-ph-4502c--gpio34) |
 | Aviso "pH sin calibrar" e inicio bloqueado | Falta la calibración de pH | Ver [operacion-y-calibracion.md](operacion-y-calibracion.md) |
 | `pio test` dice que no encuentra `gcc` | MSYS2 no está en el `PATH` | Agrega `msys64\ucrt64\bin` y abre otra terminal |
-| La extensión vuelve a dejar `.gitignore` en 5 líneas | PlatformIO lo regenera | `git restore .gitignore` |
 | El puerto está ocupado al cargar | El monitor serie sigue abierto | Cierra el monitor antes de `upload` |

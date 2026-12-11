@@ -82,5 +82,3 @@ La única parte que habla directo con los pines.
 - **Un solo lugar mueve los actuadores** (`ReactorController`): el panel, la consola o una falla nunca encienden
   un relé por su cuenta, así no hay órdenes contradictorias.
 - **Las reglas se prueban en la PC** sin el reactor (`pio test -e native`), porque *Dominio* no depende del ESP32.
-
-Detalle completo en [CLAUDE.md](../CLAUDE.md).
