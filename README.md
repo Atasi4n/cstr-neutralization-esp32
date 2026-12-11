@@ -73,8 +73,13 @@ Para probar sin placa:
 | Entorno | Uso |
 |---|---|
 | `esp32dev` | Firmware real (por defecto) |
+| `esp32dev-diagram` | Firmware real con relés en GPIO25/26/27/14, como en el diagrama |
 | `sim` | Firmware con sensores simulados (`-DSIMULATION`) |
 | `native` | Pruebas Unity de `core/`, `util/`, calibraciones, JSON del panel y modelo simulado |
+
+El entorno real por defecto conserva el pinout original GPIO23/22/21/19. Usa
+`pio run -e esp32dev-diagram -t upload` solo si IN1–IN4 están conectados físicamente a GPIO25/26/27/14.
+La consola serie muestra el pinout compilado al arrancar.
 
 ## Estructura
 

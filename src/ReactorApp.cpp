@@ -40,6 +40,7 @@ void ReactorApp::begin() {
 
   Serial.begin(115200);
   Serial.println();
+  Serial.printf("[reactor] pinout de reles: %s\n", pins::kRelayPinoutName);
 #ifdef SIMULATION
   Serial.println("[reactor] arranque (SIMULACION)");
 #else

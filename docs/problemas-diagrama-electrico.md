@@ -13,7 +13,7 @@ sin interruptor general, sin botones y sin potenciómetros.
 | 4 | Sin diodos flyback en las cargas | 🔴 **Pendiente** | 1N4007 en paralelo con cada carga |
 | 5 | Posible puente de +12 V a las cargas | 🔴 **Pendiente de verificar** | +12 V → COM, NO → carga |
 | 6 | Pines G del módulo de pH sin tierra | 🔴 **Pendiente** | Un `G` a GND |
-| 7 | Pines distintos a los del firmware | ✅ Firmware adaptado a 23/22/21/19, 34, 18 | — |
+| 7 | Pines distintos entre el diagrama y el montaje original | ✅ El firmware conserva GPIO23/22/21/19 por defecto y ofrece `esp32dev-diagram` para GPIO25/26/27/14; confirmar el cableado antes de cargar | — |
 | 8 | Faltan botones, DHT11, ADS1115 | ✅ Botones y ADS1115 descartados | Cablear el DHT11 en GPIO18 |
 | 9 | Potenciómetros sin función | ✅ Quitados | — |
 | 10 | Relés de 5 V con señal de 3.3 V | ⚠️ Verificar | Probar sin carga |

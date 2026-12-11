@@ -51,6 +51,10 @@ conectar las dos fuentes. Si la placa no lo tiene, desconectar VIN mientras se p
 
 ## 3. Mapa de pines
 
+Este documento describe el pinout del montaje original. Hay un entorno alternativo para el diagrama
+eléctrico: IN1–IN4 en GPIO25/26/27/14. Selecciona `esp32dev-diagram` solo cuando ese sea el cableado
+físico. La consola serie informa qué mapa quedó compilado; no mezcles pines de ambos mapas.
+
 | GPIO | Función | Conexión | Notas |
 |---|---|---|---|
 | 23 | Relé 1 — bomba A | IN del módulo 1 | No es pin de arranque (strapping) |

@@ -74,6 +74,7 @@ Elige el entorno según lo que quieras hacer:
 |---|---|
 | `sim` | Sin sensores: solo el ESP32 por USB. Todo el panel funciona con el modelo simulado. |
 | `esp32dev` | Con el circuito real conectado (ver [interfaz-electronica.md](interfaz-electronica.md)). |
+| `esp32dev-diagram` | Con relés cableados a GPIO25/26/27/14, como en el diagrama eléctrico. |
 
 En VS Code usa la barra de PlatformIO (selector de entorno, ✓ Build, → Upload). Por terminal:
 
@@ -87,6 +88,8 @@ pio device monitor              # 3) ver el log (115200 baudios; salir con Ctrl+
 - **`uploadfs` solo hace falta** la primera vez y cada vez que cambie algo en `data/`. Si te lo saltas,
   el firmware corre pero el panel responde *404*.
 - Para el firmware real cambia `sim` por `esp32dev`, que es el entorno por defecto.
+- Si IN1–IN4 están conectados a GPIO25/26/27/14, usa `pio run -e esp32dev-diagram -t upload`.
+  Confirma los GPIO del montaje antes de cargar el firmware.
 - Si la carga se queda en `Connecting....`, mantén pulsado **BOOT** en la placa hasta que empiece a escribir.
 
 En el monitor debería verse algo así:
